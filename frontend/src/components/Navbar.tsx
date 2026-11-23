@@ -4,6 +4,7 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useAuth } from "@/context/AuthContext";
 
 import AuthNav from "./AuthNav";
 import LocationSelector from "./LocationSelector";
@@ -98,9 +99,15 @@ export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] =
     useState(false);
 
+  // NEW: Get logged-in user to identify restaurant owners
+  const { user } = useAuth();
+
+  const isOwner = user?.role === "restaurant_owner";
+
   return (
     <header className="sticky top-0 z-50 border-b border-orange-100 bg-white/95 shadow-sm backdrop-blur-md">
       <nav className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:px-5 lg:px-6">
+
         {/* FoodNest logo */}
         <Link
           href="/"
@@ -128,10 +135,22 @@ export default function Navbar() {
           >
             <PathnameNavigation />
           </Suspense>
+
+          {/* NEW: Owner Dashboard button */}
+          {isOwner && (
+            <Link
+              href="/owner/dashboard"
+              className="ml-3 inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-orange-600 hover:shadow-md"
+            >
+              <span className="text-lg">📊</span>
+              <span>Dashboard</span>
+            </Link>
+          )}
         </div>
 
         {/* Location, authentication and menu */}
         <div className="flex shrink-0 items-center gap-1.5">
+
           {/* Small Deliver To button */}
           <LocationSelector />
 
@@ -169,6 +188,7 @@ export default function Navbar() {
           className="border-t border-orange-100 bg-white px-5 pb-5 pt-3 shadow-lg xl:hidden"
         >
           <div className="mx-auto flex max-w-[1440px] flex-col gap-1">
+
             <Suspense
               fallback={
                 <NavigationLinks
@@ -187,6 +207,20 @@ export default function Navbar() {
                 }
               />
             </Suspense>
+
+            {/* NEW: Owner Dashboard button for mobile */}
+            {isOwner && (
+              <Link
+                href="/owner/dashboard"
+                onClick={() =>
+                  setMobileMenuOpen(false)
+                }
+                className="mt-2 flex w-full items-center gap-3 rounded-xl bg-orange-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-orange-600"
+              >
+                <span className="text-lg">📊</span>
+                <span>Owner Dashboard</span>
+              </Link>
+            )}
 
             {/* Authentication and Admin Dashboard */}
             <div className="mt-4 border-t border-gray-100 pt-4">

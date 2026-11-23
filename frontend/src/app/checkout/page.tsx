@@ -1,7 +1,11 @@
-
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import {
+  startRazorpayPayment,
+  openRazorpayCheckout,
+  type PaymentOrder,
+} from "@/services/paymentService";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -11,6 +15,7 @@ import { getCurrentUser } from "@/services/authService";
 import { getAddresses } from "@/services/addressService";
 import { getRestaurants } from "@/services/restaurantService";
 import { checkDeliveryAvailability } from "@/services/deliveryService";
+import { getOrderPricePreview, type OrderPricePreview } from "@/services/pricingService";
 
 import type { SavedAddress } from "@/types/address";
 import SavedAddressSelector from "@/components/checkout/SavedAddressSelector";
@@ -34,16 +39,8 @@ type CheckoutPayload = {
   }[];
 };
 
-function formatDeliveryAddress(
-  item: DeliverySavedAddress
-): string {
-  return [
-    item.addressLine,
-    item.area,
-    item.city,
-    item.state,
-    item.pincode,
-  ]
+function formatDeliveryAddress(item: DeliverySavedAddress): string {
+  return [item.addressLine, item.area, item.city, item.state, item.pincode]
     .filter(Boolean)
     .join(", ");
 }
@@ -51,13 +48,7 @@ function formatDeliveryAddress(
 export default function CheckoutPage() {
   const router = useRouter();
 
-  const {
-    cart,
-    totalItems,
-    totalPrice,
-    clearCart,
-    loaded,
-  } = useCart();
+  const { cart, totalItems, clearCart, loaded } = useCart();
 
   // Manual delivery details
   const [customerName, setCustomerName] = useState("");
@@ -77,38 +68,36 @@ export default function CheckoutPage() {
 
   // Submission
   const [loading, setLoading] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"COD" | "RAZORPAY">("COD");
+  const [pendingPayment, setPendingPayment] = useState<PaymentOrder | null>(
+    null,
+  );
+  const [paymentUncertain, setPaymentUncertain] = useState(false);
   const [error, setError] = useState("");
 
   // Authentication
   const [authChecking, setAuthChecking] = useState(true);
-  const [isAuthenticated, setIsAuthenticated] =
-    useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   // Saved addresses
-  const [savedAddresses, setSavedAddresses] = useState<
-    DeliverySavedAddress[]
-  >([]);
+  const [savedAddresses, setSavedAddresses] = useState<DeliverySavedAddress[]>(
+    [],
+  );
 
-  const [addressMode, setAddressMode] = useState<
-    "saved" | "manual"
-  >("manual");
+  const [addressMode, setAddressMode] = useState<"saved" | "manual">("manual");
 
-  const [selectedAddressId, setSelectedAddressId] =
-    useState("");
+  const [selectedAddressId, setSelectedAddressId] = useState("");
 
-  const [addressesLoading, setAddressesLoading] =
-    useState(true);
+  const [addressesLoading, setAddressesLoading] = useState(true);
 
-  const [addressesError, setAddressesError] =
-    useState("");
+  const [addressesError, setAddressesError] = useState("");
 
   const selectedAddress = savedAddresses.find(
-    (item) => item._id === selectedAddressId
+    (item) => item._id === selectedAddressId,
   );
 
   const savedAddressHasArea =
-    addressMode !== "saved" ||
-    Boolean(selectedAddress?.area?.trim());
+    addressMode !== "saved" || Boolean(selectedAddress?.area?.trim());
 
   // Initialize authentication and saved addresses.
   useEffect(() => {
@@ -137,8 +126,7 @@ export default function CheckoutPage() {
 
           if (data.length > 0) {
             const defaultAddress =
-              data.find((item) => item.isDefault) ??
-              data[0];
+              data.find((item) => item.isDefault) ?? data[0];
 
             setSelectedAddressId(defaultAddress._id);
             setAddressMode("saved");
@@ -149,7 +137,7 @@ export default function CheckoutPage() {
           setAddressesError(
             addressError instanceof Error
               ? addressError.message
-              : "Unable to load saved addresses."
+              : "Unable to load saved addresses.",
           );
 
           setAddressMode("manual");
@@ -157,14 +145,9 @@ export default function CheckoutPage() {
       } catch (authError) {
         if (!active) return;
 
-        console.error(
-          "Authentication check failed:",
-          authError
-        );
+        console.error("Authentication check failed:", authError);
 
-        setError(
-          "Unable to verify your login. Please try again."
-        );
+        setError("Unable to verify your login. Please try again.");
       } finally {
         if (active) {
           setAuthChecking(false);
@@ -194,7 +177,7 @@ export default function CheckoutPage() {
         setLocationsError(
           err instanceof Error
             ? err.message
-            : "Unable to load delivery locations."
+            : "Unable to load delivery locations.",
         );
       } finally {
         if (active) setLocationsLoading(false);
@@ -211,23 +194,36 @@ export default function CheckoutPage() {
   const cityMap = new Map<string, string>();
   for (const restaurant of restaurantLocations) {
     const city = restaurant.city?.trim();
-    if (city) cityMap.set(city.toLowerCase(), cityMap.get(city.toLowerCase()) ?? city);
+    if (city)
+      cityMap.set(city.toLowerCase(), cityMap.get(city.toLowerCase()) ?? city);
   }
   const cities = [...cityMap.values()].sort((a, b) => a.localeCompare(b));
 
   const areaMap = new Map<string, string>();
   for (const restaurant of restaurantLocations) {
-    if (restaurant.city?.trim().toLowerCase() !== deliveryCity.trim().toLowerCase()) continue;
+    if (
+      restaurant.city?.trim().toLowerCase() !==
+      deliveryCity.trim().toLowerCase()
+    )
+      continue;
     for (const rawArea of restaurant.deliveryAreas ?? []) {
       const area = rawArea.trim();
-      if (area) areaMap.set(area.toLowerCase(), areaMap.get(area.toLowerCase()) ?? area);
+      if (area)
+        areaMap.set(
+          area.toLowerCase(),
+          areaMap.get(area.toLowerCase()) ?? area,
+        );
     }
   }
   const areas = [...areaMap.values()].sort((a, b) => a.localeCompare(b));
 
   // Delivery check must use the restaurant actually in the cart.
   const restaurantIds = Array.from(
-    new Set(cart.map((item) => item.restaurantId).filter((id): id is string => Boolean(id)))
+    new Set(
+      cart
+        .map((item) => item.restaurantId)
+        .filter((id): id is string => Boolean(id)),
+    ),
   );
   const missingRestaurantId = cart.some((item) => !item.restaurantId);
   const singleRestaurantId =
@@ -238,9 +234,10 @@ export default function CheckoutPage() {
       ? "Please order from one restaurant at a time."
       : "";
 
-  const locationReady = addressMode === "saved"
-    ? Boolean(selectedAddressId && selectedAddress?.area?.trim())
-    : Boolean(deliveryCity.trim() && deliveryArea.trim());
+  const locationReady =
+    addressMode === "saved"
+      ? Boolean(selectedAddressId && selectedAddress?.area?.trim())
+      : Boolean(deliveryCity.trim() && deliveryArea.trim());
 
   // A key prevents a previous location's successful check from authorizing a new location.
   const deliveryCheckKey = `${singleRestaurantId}|${addressMode}|${
@@ -256,17 +253,27 @@ export default function CheckoutPage() {
   } | null>(null);
 
   useEffect(() => {
-    if (!isAuthenticated || !loaded || !singleRestaurantId || !locationReady) return;
+    if (!isAuthenticated || !loaded || !singleRestaurantId || !locationReady)
+      return;
 
     const controller = new AbortController();
     const key = deliveryCheckKey;
-    setDeliveryStatus({ key, state: "checking", message: "Checking delivery availability..." });
+    setDeliveryStatus({
+      key,
+      state: "checking",
+      message: "Checking delivery availability...",
+    });
 
-    const location = addressMode === "saved"
-      ? { addressId: selectedAddressId }
-      : { city: deliveryCity.trim(), area: deliveryArea.trim() };
+    const location =
+      addressMode === "saved"
+        ? { addressId: selectedAddressId }
+        : { city: deliveryCity.trim(), area: deliveryArea.trim() };
 
-    void checkDeliveryAvailability(singleRestaurantId, location, controller.signal)
+    void checkDeliveryAvailability(
+      singleRestaurantId,
+      location,
+      controller.signal,
+    )
       .then((result) => {
         if (controller.signal.aborted) return;
         setDeliveryStatus({
@@ -280,34 +287,146 @@ export default function CheckoutPage() {
         setDeliveryStatus({
           key,
           state: "error",
-          message: err instanceof Error ? err.message : "Delivery check failed.",
+          message:
+            err instanceof Error ? err.message : "Delivery check failed.",
         });
       });
 
     return () => controller.abort();
-  }, [isAuthenticated, loaded, singleRestaurantId, locationReady, deliveryCheckKey,
-      addressMode, selectedAddressId, deliveryCity, deliveryArea]);
+  }, [
+    isAuthenticated,
+    loaded,
+    singleRestaurantId,
+    locationReady,
+    deliveryCheckKey,
+    addressMode,
+    selectedAddressId,
+    deliveryCity,
+    deliveryArea,
+  ]);
+
+  // Fetch authoritative pricing from the backend. Never use cart totals to charge.
+  const [pricePreview, setPricePreview] = useState<{
+    key: string;
+    pricing: OrderPricePreview;
+  } | null>(null);
+  const [priceError, setPriceError] = useState("");
+  const [priceLoading, setPriceLoading] = useState(false);
+
+  // Includes item IDs, quantities, and selected delivery location.
+  const priceKey = JSON.stringify({
+    items: cart.map((item) => ({ menuItemId: item._id, quantity: item.quantity })),
+    location: deliveryCheckKey,
+  });
+
+  useEffect(() => {
+    if (!isAuthenticated || !loaded || cart.length === 0 || !singleRestaurantId || !locationReady) {
+      return;
+    }
+    const controller = new AbortController();
+    const key = priceKey;
+    setPriceLoading(true);
+    setPriceError("");
+    setPricePreview(null);
+    const timer = window.setTimeout(() => {
+      void getOrderPricePreview(
+        {
+          items: cart.map((item) => ({ menuItemId: item._id, quantity: item.quantity })),
+          ...(addressMode === "saved"
+            ? { addressId: selectedAddressId }
+            : { city: deliveryCity.trim(), area: deliveryArea.trim() }),
+        },
+        controller.signal,
+      )
+       .then((pricing: {
+  subtotal: number;
+  deliveryFee: number;
+  taxAmount: number;
+  totalAmount: number;
+}) => {
+          if (!controller.signal.aborted) setPricePreview({ key, pricing });
+        })
+        .catch((err: unknown) => {
+          if (!controller.signal.aborted) {
+            setPriceError(err instanceof Error ? err.message : "Unable to calculate the order price.");
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setPriceLoading(false);
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isAuthenticated, loaded, priceKey, singleRestaurantId, locationReady, addressMode, selectedAddressId, deliveryCity, deliveryArea]);
+
+  const currentPricing = pricePreview?.key === priceKey ? pricePreview.pricing : null;
 
   const currentDeliveryStatus =
     deliveryStatus?.key === deliveryCheckKey ? deliveryStatus : null;
   const canPlaceOrder =
-    !loading && !addressesLoading && isAuthenticated &&
-    Boolean(singleRestaurantId) && locationReady &&
-    currentDeliveryStatus?.state === "available";
+    !loading &&
+    !addressesLoading &&
+    isAuthenticated &&
+    Boolean(singleRestaurantId) &&
+    locationReady &&
+    currentDeliveryStatus?.state === "available" &&
+    Boolean(currentPricing) &&
+    !priceLoading;
+
+  async function openPayment(payment: PaymentOrder) {
+    setError("");
+    setPaymentUncertain(false);
+    try {
+      await openRazorpayCheckout(
+        payment,
+        {
+          name: customerName,
+          contact: phone,
+        },
+        async (verifiedOrderId) => {
+          clearCart();
+          setPendingPayment(null);
+          router.push(
+            `/order-success?orderId=${encodeURIComponent(verifiedOrderId)}`,
+          );
+        },
+        (message, uncertain) => {
+          setError(message);
+          setPaymentUncertain(uncertain);
+        },
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not open Razorpay checkout.",
+      );
+    }
+  }
 
   // Submit order with structured delivery location.
-  const handlePlaceOrder = async (
-    event: FormEvent<HTMLFormElement>
-  ) => {
+  const handlePlaceOrder = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (loading) return;
+    if (pendingPayment) {
+      setError(
+        "An online payment is already started. Use Resume Payment instead of creating another order.",
+      );
+      return;
+    }
 
     setError("");
 
     if (!canPlaceOrder) {
-      setError(cartRestaurantError || currentDeliveryStatus?.message ||
-        "Select a delivery location and wait for the availability check.");
+      setError(
+        cartRestaurantError ||
+          priceError ||
+          currentDeliveryStatus?.message ||
+          "Select a delivery location and wait for the availability and price checks.",
+      );
       return;
     }
 
@@ -322,9 +441,7 @@ export default function CheckoutPage() {
     }
 
     if (addressesLoading) {
-      setError(
-        "Please wait while delivery addresses load."
-      );
+      setError("Please wait while delivery addresses load.");
       return;
     }
 
@@ -338,27 +455,23 @@ export default function CheckoutPage() {
     // Saved-address checkout
     if (addressMode === "saved") {
       if (!selectedAddress) {
-        setError(
-          "Please select a valid saved delivery address."
-        );
+        setError("Please select a valid saved delivery address.");
         return;
       }
 
       if (!selectedAddress.area?.trim()) {
         setError(
           "Your saved address is missing a delivery area. " +
-          "Please update it or enter your address manually."
+            "Please update it or enter your address manually.",
         );
         return;
       }
 
-      finalCustomerName =
-        selectedAddress.fullName.trim();
+      finalCustomerName = selectedAddress.fullName.trim();
 
       finalPhone = selectedAddress.phone.trim();
 
-      finalAddress =
-        formatDeliveryAddress(selectedAddress);
+      finalAddress = formatDeliveryAddress(selectedAddress);
 
       finalCity = selectedAddress.city.trim();
       finalArea = selectedAddress.area.trim();
@@ -371,16 +484,12 @@ export default function CheckoutPage() {
     }
 
     if (!/^[0-9]{10}$/.test(finalPhone)) {
-      setError(
-        "Please enter a valid 10-digit mobile number."
-      );
+      setError("Please enter a valid 10-digit mobile number.");
       return;
     }
 
     if (!finalAddress) {
-      setError(
-        "Please enter a valid delivery address."
-      );
+      setError("Please enter a valid delivery address.");
       return;
     }
 
@@ -399,13 +508,11 @@ export default function CheckoutPage() {
       (item) =>
         !Number.isInteger(item.quantity) ||
         item.quantity <= 0 ||
-        item.quantity > 100
+        item.quantity > 100,
     );
 
     if (invalidCartItem) {
-      setError(
-        "Please check your cart item quantities."
-      );
+      setError("Please check your cart item quantities.");
       return;
     }
 
@@ -432,23 +539,35 @@ export default function CheckoutPage() {
     setLoading(true);
 
     try {
-      // Backend verifies restaurant delivery coverage
-      // before creating the COD order.
-      const order = await placeOrder(payload);
-
-      // Only clear cart after successful order creation.
-      clearCart();
-
-      router.push(
-        `/order-success?orderId=${encodeURIComponent(
-          order._id
-        )}`
-      );
+      if (paymentMethod === "COD") {
+        const order = await placeOrder(payload);
+        clearCart();
+        router.push(`/order-success?orderId=${encodeURIComponent(order._id)}`);
+      } else {
+        // Server recalculates prices and validates delivery before creating the order.
+        const response = await fetch(
+          `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"}/api/orders`,
+          {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...payload, paymentMethod: "RAZORPAY" }),
+          },
+        );
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.data?._id) {
+          throw new Error(result.message || "Could not create online order.");
+        }
+        // Keep the order ID so a closed popup does not create a duplicate food order.
+        const payment = await startRazorpayPayment(result.data._id);
+        setPendingPayment(payment);
+        await openPayment(payment);
+      }
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to place order. Please try again."
+          : "Unable to place order. Please try again.",
       );
     } finally {
       setLoading(false);
@@ -475,20 +594,14 @@ export default function CheckoutPage() {
     return (
       <main className="flex min-h-screen items-center justify-center bg-gray-50 px-6">
         <div className="w-full max-w-md rounded-xl bg-white p-10 text-center shadow-lg">
-          <h1 className="text-2xl font-bold text-gray-900">
-            Login Required
-          </h1>
+          <h1 className="text-2xl font-bold text-gray-900">Login Required</h1>
 
           <p className="mt-4 text-gray-600">
-            Please login to your FoodNest account
-            before placing an order.
+            Please login to your FoodNest account before placing an order.
           </p>
 
           {error && (
-            <p
-              role="alert"
-              className="mt-4 text-sm text-red-600"
-            >
+            <p role="alert" className="mt-4 text-sm text-red-600">
               {error}
             </p>
           )}
@@ -532,13 +645,10 @@ export default function CheckoutPage() {
     <main className="min-h-screen bg-gray-50 px-6 py-12">
       <div className="mx-auto max-w-6xl">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">
-            Checkout
-          </h1>
+          <h1 className="text-3xl font-bold text-gray-900">Checkout</h1>
 
           <p className="mt-2 text-gray-600">
-            Confirm your delivery location and
-            complete your order.
+            Confirm your delivery location and complete your order.
           </p>
         </div>
 
@@ -569,12 +679,9 @@ export default function CheckoutPage() {
                       role="alert"
                       className="rounded-lg bg-yellow-50 p-3 text-sm text-yellow-800"
                     >
-                      Saved addresses could not be loaded:{" "}
-                      {addressesError}
-
+                      Saved addresses could not be loaded: {addressesError}
                       <span className="mt-1 block">
-                        You can still enter your delivery
-                        details manually.
+                        You can still enter your delivery details manually.
                       </span>
                     </p>
                   )}
@@ -613,18 +720,17 @@ export default function CheckoutPage() {
                     </div>
                   )}
 
-                  {addressMode === "saved" &&
-                    savedAddresses.length > 0 && (
-                      <SavedAddressSelector
-                        addresses={savedAddresses}
-                        selectedId={selectedAddressId}
-                        onSelect={(id) => {
-                          setSelectedAddressId(id);
-                          setError("");
-                        }}
-                        disabled={loading}
-                      />
-                    )}
+                  {addressMode === "saved" && savedAddresses.length > 0 && (
+                    <SavedAddressSelector
+                      addresses={savedAddresses}
+                      selectedId={selectedAddressId}
+                      onSelect={(id) => {
+                        setSelectedAddressId(id);
+                        setError("");
+                      }}
+                      disabled={loading}
+                    />
+                  )}
 
                   {addressMode === "saved" &&
                     selectedAddress &&
@@ -633,15 +739,12 @@ export default function CheckoutPage() {
                         role="alert"
                         className="rounded-lg border border-yellow-200 bg-yellow-50 p-4 text-sm text-yellow-900"
                       >
-                        <p className="font-semibold">
-                          Delivery area missing
-                        </p>
+                        <p className="font-semibold">Delivery area missing</p>
 
                         <p className="mt-1">
-                          This saved address does not
-                          have a delivery area. Please
-                          update it before ordering,
-                          or choose manual entry.
+                          This saved address does not have a delivery area.
+                          Please update it before ordering, or choose manual
+                          entry.
                         </p>
 
                         <Link
@@ -653,34 +756,29 @@ export default function CheckoutPage() {
                       </div>
                     )}
 
-                  {addressMode === "saved" &&
-                    selectedAddress?.area?.trim() && (
-                      <div className="rounded-lg border border-orange-200 bg-orange-50 p-4">
-                        <p className="text-sm font-semibold text-gray-900">
-                          Selected Delivery Location
-                        </p>
-
-                        <p className="mt-1 text-sm text-gray-700">
-                          📍 {selectedAddress.area},{" "}
-                          {selectedAddress.city}
-                        </p>
-
-                        <p className="mt-2 text-xs text-orange-700">
-                          Restaurant delivery coverage
-                          will be verified before
-                          your order is accepted.
-                        </p>
-                      </div>
-                    )}
-
-                  {savedAddresses.length === 0 &&
-                    !addressesError && (
-                      <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">
-                        No saved addresses found.
-                        Enter your delivery details
-                        below or add a saved address.
+                  {addressMode === "saved" && selectedAddress?.area?.trim() && (
+                    <div className="rounded-lg border border-orange-200 bg-orange-50 p-4">
+                      <p className="text-sm font-semibold text-gray-900">
+                        Selected Delivery Location
                       </p>
-                    )}
+
+                      <p className="mt-1 text-sm text-gray-700">
+                        📍 {selectedAddress.area}, {selectedAddress.city}
+                      </p>
+
+                      <p className="mt-2 text-xs text-orange-700">
+                        Restaurant delivery coverage will be verified before
+                        your order is accepted.
+                      </p>
+                    </div>
+                  )}
+
+                  {savedAddresses.length === 0 && !addressesError && (
+                    <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">
+                      No saved addresses found. Enter your delivery details
+                      below or add a saved address.
+                    </p>
+                  )}
 
                   <Link
                     href="/profile/addresses"
@@ -713,9 +811,7 @@ export default function CheckoutPage() {
                     required
                     maxLength={100}
                     value={customerName}
-                    onChange={(event) =>
-                      setCustomerName(event.target.value)
-                    }
+                    onChange={(event) => setCustomerName(event.target.value)}
                     disabled={loading}
                     className="w-full rounded-lg border border-gray-300 p-3 text-gray-900 focus:border-orange-500 focus:outline-none disabled:opacity-60"
                     placeholder="Enter your full name"
@@ -737,9 +833,7 @@ export default function CheckoutPage() {
                     maxLength={10}
                     pattern="[0-9]{10}"
                     value={phone}
-                    onChange={(event) =>
-                      setPhone(event.target.value)
-                    }
+                    onChange={(event) => setPhone(event.target.value)}
                     disabled={loading}
                     className="w-full rounded-lg border border-gray-300 p-3 text-gray-900 focus:border-orange-500 focus:outline-none disabled:opacity-60"
                     placeholder="10-digit mobile number"
@@ -760,9 +854,7 @@ export default function CheckoutPage() {
                     rows={4}
                     maxLength={500}
                     value={address}
-                    onChange={(event) =>
-                      setAddress(event.target.value)
-                    }
+                    onChange={(event) => setAddress(event.target.value)}
                     disabled={loading}
                     className="w-full rounded-lg border border-gray-300 p-3 text-gray-900 focus:border-orange-500 focus:outline-none disabled:opacity-60"
                     placeholder="House number, street, landmark, state and PIN code"
@@ -787,14 +879,20 @@ export default function CheckoutPage() {
                         setDeliveryArea("");
                         setError("");
                       }}
-                      disabled={loading || locationsLoading || Boolean(locationsError)}
+                      disabled={
+                        loading || locationsLoading || Boolean(locationsError)
+                      }
                       className="w-full rounded-lg border border-gray-300 bg-white p-3 text-gray-900 focus:border-orange-500 focus:outline-none disabled:opacity-60"
                     >
                       <option value="">
-                        {locationsLoading ? "Loading cities..." : "Select your city"}
+                        {locationsLoading
+                          ? "Loading cities..."
+                          : "Select your city"}
                       </option>
                       {cities.map((city) => (
-                        <option key={city} value={city}>{city}</option>
+                        <option key={city} value={city}>
+                          {city}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -814,14 +912,23 @@ export default function CheckoutPage() {
                         setDeliveryArea(event.target.value);
                         setError("");
                       }}
-                      disabled={loading || locationsLoading || !deliveryCity || Boolean(locationsError)}
+                      disabled={
+                        loading ||
+                        locationsLoading ||
+                        !deliveryCity ||
+                        Boolean(locationsError)
+                      }
                       className="w-full rounded-lg border border-gray-300 bg-white p-3 text-gray-900 focus:border-orange-500 focus:outline-none disabled:opacity-60"
                     >
                       <option value="">
-                        {!deliveryCity ? "Select city first" : "Select your area"}
+                        {!deliveryCity
+                          ? "Select city first"
+                          : "Select your area"}
                       </option>
                       {areas.map((area) => (
-                        <option key={area} value={area}>{area}</option>
+                        <option key={area} value={area}>
+                          {area}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -832,12 +939,14 @@ export default function CheckoutPage() {
                     Could not load delivery locations: {locationsError}
                   </p>
                 )}
-                {!locationsLoading && !locationsError && cities.length === 0 && (
-                  <p className="text-sm text-amber-700">
-                    No delivery locations configured. Add city and deliveryAreas
-                    to your restaurant records.
-                  </p>
-                )}
+                {!locationsLoading &&
+                  !locationsError &&
+                  cities.length === 0 && (
+                    <p className="text-sm text-amber-700">
+                      No delivery locations configured. Add city and
+                      deliveryAreas to your restaurant records.
+                    </p>
+                  )}
                 {!locationsLoading && deliveryCity && areas.length === 0 && (
                   <p className="text-sm text-amber-700">
                     No delivery areas are configured for this city.
@@ -850,10 +959,8 @@ export default function CheckoutPage() {
                   </p>
 
                   <p className="mt-1 text-sm text-gray-600">
-                    FoodNest will verify that the
-                    restaurant delivers to your
-                    selected city and area before
-                    accepting the order.
+                    FoodNest will verify that the restaurant delivers to your
+                    selected city and area before accepting the order.
                   </p>
                 </div>
               </section>
@@ -865,15 +972,68 @@ export default function CheckoutPage() {
                 Payment Method
               </h3>
 
-              <div className="rounded-lg border border-orange-300 bg-orange-50 p-4">
-                <p className="font-semibold text-gray-900">
-                  Cash on Delivery (COD)
-                </p>
-
-                <p className="mt-1 text-sm text-gray-600">
-                  Pay when your order is delivered.
-                </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(["COD", "RAZORPAY"] as const).map((method) => (
+                  <label
+                    key={method}
+                    className={`flex cursor-pointer gap-3 rounded-lg border p-4 ${paymentMethod === method ? "border-orange-400 bg-orange-50" : "border-gray-200"}`}
+                  >
+                    <input
+  type="radio"
+  name="paymentMethod"
+  value={method}
+  checked={paymentMethod === method}
+  disabled={loading}
+  onChange={() => {
+    setPaymentMethod(method);
+    setError("");
+  }}
+  className="accent-orange-500"
+/>
+                    <span className="text-sm text-gray-900">
+                      <span className="block font-semibold">
+                        {method === "COD"
+                          ? "Cash on Delivery"
+                          : "Pay Online (Razorpay)"}
+                      </span>
+                      <span className="mt-1 block text-gray-600">
+                        {method === "COD"
+                          ? "Pay when food arrives"
+                          : "UPI, cards and other available methods"}
+                      </span>
+                    </span>
+                  </label>
+                ))}
               </div>
+              {pendingPayment && paymentMethod === "RAZORPAY" && (
+                <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                  <p className="font-semibold">
+                    Online order awaiting payment confirmation
+                  </p>
+                  <p className="mt-1">Order ID: {pendingPayment.orderId}</p>
+                  <p className="mt-1">
+                    Do not create another order if you were charged.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {!paymentUncertain && (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => void openPayment(pendingPayment)}
+                        className="rounded-lg bg-orange-500 px-3 py-2 font-semibold text-white"
+                      >
+                        Resume Payment
+                      </button>
+                    )}
+                    <Link
+                      href={`/orders/${encodeURIComponent(pendingPayment.orderId)}`}
+                      className="rounded-lg border border-amber-400 px-3 py-2 font-semibold"
+                    >
+                      Check Order Status
+                    </Link>
+                  </div>
+                </div>
+              )}
             </section>
 
             {/* Checkout error */}
@@ -888,7 +1048,10 @@ export default function CheckoutPage() {
 
             {/* Live delivery availability */}
             {cartRestaurantError && (
-              <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              <p
+                role="alert"
+                className="rounded-lg bg-red-50 p-3 text-sm text-red-700"
+              >
                 {cartRestaurantError}
               </p>
             )}
@@ -911,29 +1074,39 @@ export default function CheckoutPage() {
                       : "bg-red-50 text-red-700"
                 }`}
               >
-                {currentDeliveryStatus.state === "available" ? "✓ " :
-                 currentDeliveryStatus.state === "checking" ? "… " : "✕ "}
+                {currentDeliveryStatus.state === "available"
+                  ? "✓ "
+                  : currentDeliveryStatus.state === "checking"
+                    ? "… "
+                    : "✕ "}
                 {currentDeliveryStatus.message}
+              </p>
+            )}
+
+            {priceError && (
+              <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                Pricing unavailable: {priceError}
               </p>
             )}
 
             {/* Place order */}
             <button
               type="submit"
-              disabled={!canPlaceOrder}
+              disabled={!canPlaceOrder || Boolean(pendingPayment)}
               className="w-full rounded-lg bg-orange-500 px-6 py-3 font-semibold text-white transition-colors hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading
-                ? "Checking Delivery & Placing Order..."
+                ? "Processing Order..."
                 : addressesLoading
                   ? "Loading Addresses..."
-                  : "Place Order"}
+                  : paymentMethod === "RAZORPAY"
+                    ? "Proceed to Pay"
+                    : "Place Order"}
             </button>
 
             <p className="text-center text-xs text-gray-500">
-              Your order will only be accepted if
-              the restaurant serves your delivery
-              location.
+              Your order will only be accepted if the restaurant serves your
+              delivery location.
             </p>
           </form>
 
@@ -960,21 +1133,44 @@ export default function CheckoutPage() {
               ))}
             </div>
 
-            <div className="mt-6 border-t pt-4">
-              <div className="mb-2 flex justify-between text-gray-700">
+            <div className="mt-6 space-y-3 border-t pt-4">
+              <div className="flex justify-between text-gray-700">
                 <span>Total Items</span>
                 <span>{totalItems}</span>
               </div>
-
-              <div className="flex justify-between text-xl font-bold text-gray-900">
-                <span>Estimated Total</span>
-                <span>₹{totalPrice}</span>
-              </div>
+              {!currentPricing ? (
+                <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" role="status">
+                  {priceError
+                    ? priceError
+                    : priceLoading
+                      ? "Calculating delivery fees and taxes..."
+                      : "Select your delivery location to see the final price."}
+                </div>
+              ) : (
+                <>
+                  <div className="flex justify-between text-gray-700">
+                    <span>Food Subtotal</span>
+                    <span>₹{currentPricing.subtotal.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-gray-700">
+                    <span>Delivery Fee</span>
+                    <span className={currentPricing.deliveryFee === 0 ? "font-semibold text-green-700" : ""}>
+                      {currentPricing.deliveryFee === 0 ? "FREE" : `₹${currentPricing.deliveryFee.toFixed(2)}`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-gray-700">
+                    <span>Tax</span>
+                    <span>₹{currentPricing.taxAmount.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between border-t pt-3 text-xl font-bold text-gray-900">
+                    <span>Total Payable</span>
+                    <span>₹{currentPricing.totalAmount.toFixed(2)}</span>
+                  </div>
+                </>
+              )}
             </div>
-
             <p className="mt-4 text-xs text-gray-500">
-              The final amount is calculated using
-              current menu prices on the server.
+              Amounts are calculated by FoodNest using current menu prices. The final amount is checked again when you place your order.
             </p>
           </aside>
         </div>

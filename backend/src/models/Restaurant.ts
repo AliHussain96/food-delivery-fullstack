@@ -1,8 +1,4 @@
-
-import mongoose, {
-  Schema,
-  Document,
-} from "mongoose";
+import mongoose, { Schema, Document } from "mongoose";
 
 export interface IRestaurant extends Document {
   name: string;
@@ -12,6 +8,7 @@ export interface IRestaurant extends Document {
   image: string;
   description: string;
   totalReviews: number;
+  ownerId?: mongoose.Types.ObjectId;
 
   // Step 25: Restaurant location
   city?: string;
@@ -78,10 +75,15 @@ const restaurantSchema = new Schema<IRestaurant>(
       type: [String],
       default: [],
     },
+    ownerId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      index: true,
+    },
   },
   {
     timestamps: true,
-  }
+  },
 );
 
 // Helps with location-based queries.
@@ -92,9 +94,6 @@ restaurantSchema.index({
 
 const Restaurant =
   mongoose.models.Restaurant ||
-  mongoose.model<IRestaurant>(
-    "Restaurant",
-    restaurantSchema
-  );
+  mongoose.model<IRestaurant>("Restaurant", restaurantSchema);
 
 export default Restaurant;

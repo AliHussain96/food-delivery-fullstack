@@ -2,12 +2,15 @@
 import { Request, Response, NextFunction } from "express";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import mongoose from "mongoose";
-import User from "../models/User";
+
+import User, { type UserRole } from "../models/User";
 
 export interface AuthRequest extends Request {
   userId?: string;
+  userRole?: UserRole;
 }
 
+// Verify authentication
 export async function protect(
   req: AuthRequest,
   res: Response,
@@ -54,6 +57,8 @@ export async function protect(
     }
 
     req.userId = user.id;
+    req.userRole = user.role;
+
     next();
   } catch (error) {
     if (error instanceof jwt.JsonWebTokenError) {
@@ -73,46 +78,43 @@ export async function protect(
   }
 }
 
-
-export async function adminOnly(
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    if (!req.userId) {
+// Reusable role-based authorization
+export function authorizeRoles(...allowedRoles: UserRole[]) {
+  return (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+  ): void => {
+    if (!req.userId || !req.userRole) {
       res.status(401).json({
         success: false,
-        message: "Please login first",
+        message: "Authentication required",
       });
       return;
     }
 
-    const user = await User.findById(req.userId);
-
-    if (!user) {
-      res.status(401).json({
-        success: false,
-        message: "User not found",
-      });
-      return;
-    }
-
-    if (user.role !== "admin") {
+    if (!allowedRoles.includes(req.userRole)) {
       res.status(403).json({
         success: false,
-        message: "Access denied. Admin only.",
+        message: "You do not have permission to access this resource",
       });
       return;
     }
 
     next();
-  } catch (error) {
-    console.error("Admin authorization error:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Unable to verify admin access",
-    });
-  }
+  };
 }
+
+// Existing admin authorization
+export const adminOnly = authorizeRoles("admin");
+
+// New restaurant owner authorization
+export const restaurantOwnerOnly =
+  authorizeRoles("restaurant_owner");
+
+// Shared access for admins and restaurant owners
+export const restaurantManagementAccess =
+  authorizeRoles("restaurant_owner", "admin");
+
+
+  

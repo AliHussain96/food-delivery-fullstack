@@ -2,11 +2,16 @@
 import mongoose, { Schema, Document } from "mongoose";
 import bcrypt from "bcryptjs";
 
+export type UserRole =
+  | "customer"
+  | "restaurant_owner"
+  | "admin";
+
 export interface IUser extends Document {
   name: string;
   email: string;
   password: string;
-  role: "customer" | "admin";
+  role: UserRole;
   createdAt: Date;
   updatedAt: Date;
   comparePassword(password: string): Promise<boolean>;
@@ -19,6 +24,7 @@ const userSchema = new Schema<IUser>(
       required: true,
       trim: true,
     },
+
     email: {
       type: String,
       required: true,
@@ -26,16 +32,19 @@ const userSchema = new Schema<IUser>(
       lowercase: true,
       trim: true,
     },
+
     password: {
       type: String,
       required: true,
       minlength: 8,
       select: false,
     },
+
     role: {
       type: String,
-      enum: ["customer", "admin"],
+      enum: ["customer", "restaurant_owner", "admin"],
       default: "customer",
+      required: true,
     },
   },
   { timestamps: true }
@@ -56,7 +65,7 @@ userSchema.methods.comparePassword = async function (
 };
 
 const User =
-  mongoose.models.User ||
+  (mongoose.models.User as mongoose.Model<IUser> | undefined) ??
   mongoose.model<IUser>("User", userSchema);
 
-export default User as mongoose.Model<IUser>;
+export default User;

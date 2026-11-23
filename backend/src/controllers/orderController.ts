@@ -1,6 +1,7 @@
 import { Response } from "express";
 import mongoose from "mongoose";
 import Order from "../models/Orders";
+import { calculateOrderTotal } from "../utils/calculateOrderTotal";
 import MenuItem from "../models/MenuItem";
 import { AuthRequest } from "../middleware/authMiddleware";
 import Restaurant from "../models/Restaurant";
@@ -11,7 +12,7 @@ import { isDeliveryAvailable } from "../utils/deliveryAvailability";
 
 export async function createOrder(
   req: AuthRequest,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const userId = req.userId;
@@ -24,7 +25,16 @@ export async function createOrder(
       city,
       area,
       items,
+      paymentMethod = "COD",
     } = req.body ?? {};
+
+    if (!["COD", "RAZORPAY"].includes(paymentMethod)) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid payment method.",
+      });
+      return;
+    }
 
     if (!userId) {
       res.status(401).json({
@@ -77,9 +87,7 @@ export async function createOrder(
     const quantities = new Map<string, number>();
 
     for (const item of requestedItems) {
-      const id = String(
-        new mongoose.Types.ObjectId(item.menuItemId)
-      );
+      const id = String(new mongoose.Types.ObjectId(item.menuItemId));
 
       const next = (quantities.get(id) ?? 0) + item.quantity;
 
@@ -110,23 +118,18 @@ export async function createOrder(
 
     // All menu items must belong to one restaurant.
     const restaurantIds = [
-      ...new Set(
-        menuItems.map((item) => String(item.restaurantId))
-      ),
+      ...new Set(menuItems.map((item) => String(item.restaurantId))),
     ];
 
     if (restaurantIds.length !== 1) {
       res.status(400).json({
         success: false,
-        message:
-          "Please order from one restaurant at a time.",
+        message: "Please order from one restaurant at a time.",
       });
       return;
     }
 
-    const restaurant = await Restaurant.findById(
-      restaurantIds[0]
-    );
+    const restaurant = await Restaurant.findById(restaurantIds[0]);
 
     if (!restaurant) {
       res.status(404).json({
@@ -202,8 +205,7 @@ export async function createOrder(
       ) {
         res.status(400).json({
           success: false,
-          message:
-            "Please provide valid delivery details, city and area.",
+          message: "Please provide valid delivery details, city and area.",
         });
         return;
       }
@@ -216,13 +218,10 @@ export async function createOrder(
     }
 
     // Mandatory server-side delivery validation.
-    const available = isDeliveryAvailable(
-      restaurant,
-      {
-        city: deliveryCity,
-        area: deliveryArea,
-      }
-    );
+    const available = isDeliveryAvailable(restaurant, {
+      city: deliveryCity,
+      area: deliveryArea,
+    });
 
     if (!available) {
       res.status(422).json({
@@ -241,20 +240,39 @@ export async function createOrder(
       quantity: quantities.get(String(menuItem._id))!,
     }));
 
-    const totalAmount = orderItems.reduce(
+    const foodSubtotal = orderItems.reduce(
       (total, item) => total + item.price * item.quantity,
-      0
+      0,
     );
+
+    // Tax is disabled until an applicable rate is configured.
+    // Do not assume all food orders are taxed at the same rate.
+    const configuredRate = Number(process.env.FOOD_TAX_RATE ?? "0");
+    if (!Number.isFinite(configuredRate) || configuredRate < 0 || configuredRate > 1) {
+      console.error("Invalid FOOD_TAX_RATE configuration");
+      res.status(500).json({
+        success: false,
+        message: "Order pricing is temporarily unavailable",
+      });
+      return;
+    }
+
+    const pricing = calculateOrderTotal(foodSubtotal, configuredRate);
 
     // Create only after every validation succeeds.
     const order = await Order.create({
       userId,
+      restaurantId: restaurant._id,
       customerName: deliveryName,
       phone: deliveryPhone,
       address: deliveryAddress,
       items: orderItems,
-      totalAmount,
-      paymentMethod: "COD",
+      subtotal: pricing.subtotal,
+      deliveryFee: pricing.deliveryFee,
+      taxAmount: pricing.taxAmount,
+      totalAmount: pricing.totalAmount,
+      paymentMethod,
+      paymentStatus: "pending",
       status: "pending",
     });
 
@@ -384,6 +402,7 @@ export const cancelOrder = async (
         _id: orderId,
         userId,
         status: { $in: ["pending", "confirmed"] },
+        paymentMethod: "COD",
       },
       {
         $set: { status: "cancelled" },

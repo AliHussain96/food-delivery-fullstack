@@ -12,6 +12,9 @@ import analyticsRoutes from "./routes/analyticsRoutes";
 import reviewRoutes from "./routes/reviewRoutes";
 import favoriteRoutes from "./routes/favoriteRoutes";
 import deliveryRoutes from "./routes/deliveryRoutes";
+import paymentRoutes from "./routes/paymentRoutes";
+import { handleRazorpayWebhook } from "./controllers/paymentWebhookController";
+import ownerRestaurantRoutes from "./routes/ownerRestaurantRoutes";
 
 const app = express();
 
@@ -26,6 +29,12 @@ app.use(
     origin: "http://localhost:3000",
     credentials: true,
   })
+);
+
+app.post(
+  "/api/payments/webhook",
+  express.raw({ type: "application/json" }),
+  handleRazorpayWebhook
 );
 
 app.use(express.json());
@@ -69,5 +78,9 @@ app.use("/api/reviews", reviewRoutes);
 app.use("/api/favorites", favoriteRoutes);
 
 app.use("/api/delivery", deliveryRoutes);
+
+app.use("/api/payments", paymentRoutes);
+
+app.use("/api/owner", ownerRestaurantRoutes);
 
 export default app;

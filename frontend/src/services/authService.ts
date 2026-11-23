@@ -3,7 +3,7 @@ export interface AuthUser {
   _id: string;
   name: string;
   email: string;
-  role: "customer" | "admin";
+  role: "customer" | "restaurant_owner" | "admin";
 }
 
 interface AuthResponse {

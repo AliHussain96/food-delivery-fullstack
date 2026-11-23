@@ -10,6 +10,7 @@ import {
 import { protect } from "../middleware/authMiddleware";
 import { requireTrustedOrigin } from "../middleware/requireTrustedOrigin";
 import { cancelOrder } from "../controllers/orderController";
+import { previewOrderPrice } from "../controllers/pricingController";
 
 const router = Router();
 
@@ -33,5 +34,7 @@ router.get("/", protect, getOrders);
 
 // Get a specific order owned by the authenticated user
 router.get("/:id", protect, getOrderById);
+
+router.post("/preview", protect, requireTrustedOrigin, previewOrderPrice);
 
 export default router;
