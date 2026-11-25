@@ -1,10 +1,10 @@
-
 import mongoose, { Schema, Document } from "mongoose";
 import bcrypt from "bcryptjs";
 
 export type UserRole =
   | "customer"
   | "restaurant_owner"
+  | "delivery_partner"
   | "admin";
 
 export interface IUser extends Document {
@@ -42,7 +42,12 @@ const userSchema = new Schema<IUser>(
 
     role: {
       type: String,
-      enum: ["customer", "restaurant_owner", "admin"],
+      enum: [
+        "customer",
+        "restaurant_owner",
+        "delivery_partner",
+        "admin",
+      ],
       default: "customer",
       required: true,
     },

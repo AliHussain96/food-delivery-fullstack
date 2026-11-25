@@ -1,4 +1,3 @@
-
 import { Request, Response, NextFunction } from "express";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import mongoose from "mongoose";
@@ -33,7 +32,10 @@ export async function protect(
       throw new Error("JWT_SECRET is not configured");
     }
 
-    const decoded = jwt.verify(token, secret) as JwtPayload;
+    const decoded = jwt.verify(
+      token,
+      secret
+    ) as JwtPayload;
 
     if (
       typeof decoded.userId !== "string" ||
@@ -79,7 +81,9 @@ export async function protect(
 }
 
 // Reusable role-based authorization
-export function authorizeRoles(...allowedRoles: UserRole[]) {
+export function authorizeRoles(
+  ...allowedRoles: UserRole[]
+) {
   return (
     req: AuthRequest,
     res: Response,
@@ -96,7 +100,8 @@ export function authorizeRoles(...allowedRoles: UserRole[]) {
     if (!allowedRoles.includes(req.userRole)) {
       res.status(403).json({
         success: false,
-        message: "You do not have permission to access this resource",
+        message:
+          "You do not have permission to access this resource",
       });
       return;
     }
@@ -105,16 +110,21 @@ export function authorizeRoles(...allowedRoles: UserRole[]) {
   };
 }
 
-// Existing admin authorization
+// Admin authorization
 export const adminOnly = authorizeRoles("admin");
 
-// New restaurant owner authorization
+// Restaurant owner authorization
 export const restaurantOwnerOnly =
   authorizeRoles("restaurant_owner");
 
-// Shared access for admins and restaurant owners
+// Existing restaurant management access
 export const restaurantManagementAccess =
   authorizeRoles("restaurant_owner", "admin");
 
+// Delivery partner authorization
+export const deliveryPartnerOnly =
+  authorizeRoles("delivery_partner");
 
-  
+// Customer authorization
+export const customerOnly =
+  authorizeRoles("customer");

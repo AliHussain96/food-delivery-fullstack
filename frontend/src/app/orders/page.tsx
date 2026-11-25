@@ -1,81 +1,236 @@
-
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useRef,
+  useCallback,
+} from "react";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { RefreshCw } from "lucide-react";
 
 import OrderCard from "@/components/OrderCard";
+
 import OrderHistoryFilters, {
   type OrderStatusFilter,
   type OrderSort,
 } from "@/components/orders/OrderHistoryFilters";
 
+import { useAuth } from "@/context/AuthContext";
+import { useSocket } from "@/context/SocketContext";
+
 import { getAllOrders } from "@/services/orderService";
-import { getCurrentUser } from "@/services/authService";
 
 import type { Order } from "@/types/order";
 
 export default function OrdersPage() {
   const router = useRouter();
 
-  // Existing order states
+  // Authentication
+  const { user, authLoading } = useAuth();
+
+  const userId = user?._id;
+
+  // Socket.IO connection
+  const { socket, isConnected } = useSocket();
+
+  // Order states
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  // New filter states
+  const [lastUpdated, setLastUpdated] =
+    useState<Date | null>(null);
+
+  // Filter states
   const [search, setSearch] = useState("");
+
   const [statusFilter, setStatusFilter] =
     useState<OrderStatusFilter>("all");
-  const [sort, setSort] = useState<OrderSort>("newest");
+
+  const [sort, setSort] =
+    useState<OrderSort>("newest");
+
+  // Store the current API request
+  const requestRef =
+    useRef<AbortController | null>(null);
 
   // Fetch customer orders
-  useEffect(() => {
-    let active = true;
+  const loadOrders = useCallback(
+    async (showLoading = false) => {
+      if (!userId) return;
 
-    async function loadOrders() {
+      // Cancel any previous request
+      requestRef.current?.abort();
+
+      const controller = new AbortController();
+
+      requestRef.current = controller;
+
       try {
-        setLoading(true);
+        if (showLoading) {
+          setLoading(true);
+        } else {
+          setRefreshing(true);
+        }
+
         setError("");
 
-        // Verify customer authentication
-        const user = await getCurrentUser();
+        const data = await getAllOrders(
+          controller.signal
+        );
 
-        if (!active) return;
-
-        if (!user) {
-          router.replace("/login");
+        // Ignore cancelled or outdated requests
+        if (
+          controller.signal.aborted ||
+          requestRef.current !== controller
+        ) {
           return;
         }
 
-        // Fetch existing orders from backend
-        const data = await getAllOrders();
-
-        if (active) {
-          setOrders(data);
-        }
+        setOrders(data);
+        setLastUpdated(new Date());
       } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load orders"
-          );
+        // Ignore intentional request cancellation
+        if (controller.signal.aborted) return;
+
+        if (
+          err instanceof Error &&
+          err.name === "AbortError"
+        ) {
+          return;
         }
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load orders"
+        );
       } finally {
-        if (active) {
+        if (
+          !controller.signal.aborted &&
+          requestRef.current === controller
+        ) {
           setLoading(false);
+          setRefreshing(false);
+
+          requestRef.current = null;
         }
       }
+    },
+    [userId]
+  );
+
+  // Initial authentication and order loading
+  useEffect(() => {
+    if (authLoading) return;
+
+    if (!userId) {
+      setOrders([]);
+      router.replace("/login");
+      return;
     }
 
-    void loadOrders();
+    setOrders([]);
+    setLastUpdated(null);
+
+    void loadOrders(true);
 
     return () => {
-      active = false;
+      requestRef.current?.abort();
+      requestRef.current = null;
     };
-  }, [router]);
+  }, [authLoading, userId, router, loadOrders]);
+
+  // Real-time Socket.IO listeners
+  useEffect(() => {
+    if (!socket || authLoading || !userId) {
+      return;
+    }
+
+    const refreshOrders = () => {
+      void loadOrders();
+    };
+
+    socket.on(
+      "order:created",
+      refreshOrders
+    );
+
+    socket.on(
+      "order:status_updated",
+      refreshOrders
+    );
+
+    socket.on(
+      "delivery:assigned",
+      refreshOrders
+    );
+
+    // Fetch latest data after reconnecting
+    socket.on("connect", refreshOrders);
+
+    if (socket.connected) {
+      refreshOrders();
+    }
+
+    return () => {
+      socket.off(
+        "order:created",
+        refreshOrders
+      );
+
+      socket.off(
+        "order:status_updated",
+        refreshOrders
+      );
+
+      socket.off(
+        "delivery:assigned",
+        refreshOrders
+      );
+
+      socket.off("connect", refreshOrders);
+    };
+  }, [socket, authLoading, userId, loadOrders]);
+
+  // Fallback polling when Socket.IO is disconnected
+  useEffect(() => {
+    if (
+      authLoading ||
+      !userId ||
+      isConnected
+    ) {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      if (
+        document.visibilityState === "visible" &&
+        !requestRef.current
+      ) {
+        void loadOrders();
+      }
+    }, 30000);
+
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [
+    authLoading,
+    userId,
+    isConnected,
+    loadOrders,
+  ]);
+
+  // Manual refresh
+  async function handleRefresh() {
+    await loadOrders();
+  }
 
   // Search, filter and sort orders
   const filteredOrders = useMemo(() => {
@@ -83,17 +238,14 @@ export default function OrdersPage() {
 
     return orders
       .filter((order) => {
-        // Filter by status
         const matchesStatus =
           statusFilter === "all" ||
           order.status === statusFilter;
 
-        // Search by full or partial order ID
         const matchesOrderId = order._id
           .toLowerCase()
           .includes(query);
 
-        // Search by food item name
         const matchesFoodName = order.items.some(
           (item) =>
             item.name.toLowerCase().includes(query)
@@ -105,8 +257,13 @@ export default function OrdersPage() {
         );
       })
       .sort((a, b) => {
-        const dateA = new Date(a.createdAt).getTime();
-        const dateB = new Date(b.createdAt).getTime();
+        const dateA = new Date(
+          a.createdAt
+        ).getTime();
+
+        const dateB = new Date(
+          b.createdAt
+        ).getTime();
 
         return sort === "newest"
           ? dateB - dateA
@@ -126,8 +283,8 @@ export default function OrdersPage() {
     statusFilter !== "all" ||
     sort !== "newest";
 
-  // Loading state
-  if (loading) {
+  // Authentication and loading state
+  if (authLoading || loading || !userId) {
     return (
       <main className="min-h-screen bg-gray-50 p-10 text-center">
         <div className="mx-auto mt-20">
@@ -144,45 +301,112 @@ export default function OrdersPage() {
   return (
     <main className="min-h-screen bg-gray-50 px-6 py-12">
       <div className="mx-auto max-w-6xl">
-        {/* Page heading */}
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">
-            My Orders
-          </h1>
 
-          <p className="mt-2 text-gray-600">
-            Track your orders and view your order history.
-          </p>
+        {/* Page heading */}
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900">
+              My Orders
+            </h1>
+
+            <p className="mt-2 text-gray-600">
+              Track your orders and view your order history.
+            </p>
+
+            {lastUpdated && (
+              <p className="mt-2 text-xs text-gray-500">
+                Last updated:{" "}
+                {lastUpdated.toLocaleTimeString("en-IN")}
+              </p>
+            )}
+          </div>
+
+          {/* Live status and refresh */}
+          <div className="flex flex-wrap items-center gap-3">
+
+            <div
+              className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold ${
+                isConnected
+                  ? "bg-green-100 text-green-700"
+                  : "bg-gray-200 text-gray-600"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isConnected
+                    ? "animate-pulse bg-green-500"
+                    : "bg-gray-500"
+                }`}
+              />
+
+              {isConnected
+                ? "Live Connected"
+                : "Live Updates Disconnected"}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-orange-50 disabled:opacity-50"
+            >
+              <RefreshCw
+                size={16}
+                className={
+                  refreshing
+                    ? "animate-spin"
+                    : ""
+                }
+              />
+
+              {refreshing
+                ? "Refreshing..."
+                : "Refresh Orders"}
+            </button>
+          </div>
         </div>
 
         {/* API error */}
-        {error ? (
+        {error && (
           <div
             role="alert"
-            className="rounded-xl bg-red-50 p-6 text-red-700"
+            className="mb-6 rounded-xl bg-red-50 p-6 text-red-700"
           >
             {error}
-          </div>
-        ) : orders.length === 0 ? (
-          /* No orders in database */
-          <div className="rounded-xl bg-white p-10 text-center shadow">
-            <h2 className="text-xl font-semibold text-gray-900">
-              No orders yet
-            </h2>
 
-            <p className="mt-3 text-gray-600">
-              Your previous orders will appear here.
-            </p>
-
-            <Link
-              href="/restaurants"
-              className="mt-6 inline-block rounded-lg bg-orange-500 px-6 py-3 font-semibold text-white hover:bg-orange-600"
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="ml-3 font-semibold underline"
             >
-              Explore Restaurants
-            </Link>
+              Try Again
+            </button>
           </div>
+        )}
+
+        {/* No orders */}
+        {orders.length === 0 ? (
+          !error && (
+            <div className="rounded-xl bg-white p-10 text-center shadow">
+              <h2 className="text-xl font-semibold text-gray-900">
+                No orders yet
+              </h2>
+
+              <p className="mt-3 text-gray-600">
+                Your previous orders will appear here.
+              </p>
+
+              <Link
+                href="/restaurants"
+                className="mt-6 inline-block rounded-lg bg-orange-500 px-6 py-3 font-semibold text-white hover:bg-orange-600"
+              >
+                Explore Restaurants
+              </Link>
+            </div>
+          )
         ) : (
           <div className="space-y-6">
+
             {/* Search and filter controls */}
             <OrderHistoryFilters
               search={search}
@@ -229,15 +453,13 @@ export default function OrdersPage() {
                 ))}
               </div>
             ) : (
-              /* No matching orders */
               <div className="rounded-xl bg-white p-10 text-center shadow">
                 <h2 className="text-xl font-semibold text-gray-900">
                   No matching orders found
                 </h2>
 
                 <p className="mt-3 text-gray-600">
-                  Try a different search term or order
-                  status.
+                  Try a different search term or order status.
                 </p>
 
                 <button

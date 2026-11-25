@@ -7,6 +7,10 @@ import { AuthRequest } from "../middleware/authMiddleware";
 import Restaurant from "../models/Restaurant";
 import Address from "../models/Address";
 import { isDeliveryAvailable } from "../utils/deliveryAvailability";
+import {
+  publishOrderCreated,
+  publishOrderStatus,
+} from "../services/orderEventService";
 
 // POST /api/orders
 
@@ -248,7 +252,11 @@ export async function createOrder(
     // Tax is disabled until an applicable rate is configured.
     // Do not assume all food orders are taxed at the same rate.
     const configuredRate = Number(process.env.FOOD_TAX_RATE ?? "0");
-    if (!Number.isFinite(configuredRate) || configuredRate < 0 || configuredRate > 1) {
+    if (
+      !Number.isFinite(configuredRate) ||
+      configuredRate < 0 ||
+      configuredRate > 1
+    ) {
       console.error("Invalid FOOD_TAX_RATE configuration");
       res.status(500).json({
         success: false,
@@ -275,6 +283,10 @@ export async function createOrder(
       paymentStatus: "pending",
       status: "pending",
     });
+
+    if (order.paymentMethod === "COD") {
+      await publishOrderCreated(order);
+    }
 
     res.status(201).json({
       success: true,
@@ -405,7 +417,17 @@ export const cancelOrder = async (
         paymentMethod: "COD",
       },
       {
-        $set: { status: "cancelled" },
+        $set: {
+          status: "cancelled",
+        },
+
+        $push: {
+          statusHistory: {
+            status: "cancelled",
+            updatedAt: new Date(),
+            updatedBy: new mongoose.Types.ObjectId(userId),
+          },
+        },
       },
       {
         new: true,
@@ -414,11 +436,14 @@ export const cancelOrder = async (
     );
 
     if (cancelledOrder) {
+      await publishOrderStatus(cancelledOrder);
+
       res.status(200).json({
         success: true,
         message: "Order cancelled successfully.",
         data: cancelledOrder,
       });
+
       return;
     }
 

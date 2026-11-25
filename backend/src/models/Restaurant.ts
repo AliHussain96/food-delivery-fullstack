@@ -10,7 +10,6 @@ export interface IRestaurant extends Document {
   totalReviews: number;
   ownerId?: mongoose.Types.ObjectId;
 
-  // Step 25: Restaurant location
   city?: string;
   area?: string;
   deliveryAreas: string[];
@@ -58,23 +57,21 @@ const restaurantSchema = new Schema<IRestaurant>(
       required: true,
     },
 
-    // Restaurant city
     city: {
       type: String,
       trim: true,
     },
 
-    // Restaurant neighborhood
     area: {
       type: String,
       trim: true,
     },
 
-    // Supported delivery neighborhoods
     deliveryAreas: {
       type: [String],
       default: [],
     },
+
     ownerId: {
       type: Schema.Types.ObjectId,
       ref: "User",
@@ -86,14 +83,32 @@ const restaurantSchema = new Schema<IRestaurant>(
   },
 );
 
-// Helps with location-based queries.
+// Existing location index
 restaurantSchema.index({
   city: 1,
   deliveryAreas: 1,
 });
 
+// Step 35: Restaurant search indexes
+restaurantSchema.index({
+  name: 1,
+});
+
+restaurantSchema.index({
+  cuisine: 1,
+  rating: -1,
+});
+
+restaurantSchema.index({
+  rating: -1,
+  _id: 1,
+});
+
 const Restaurant =
   mongoose.models.Restaurant ||
-  mongoose.model<IRestaurant>("Restaurant", restaurantSchema);
+  mongoose.model<IRestaurant>(
+    "Restaurant",
+    restaurantSchema,
+  );
 
 export default Restaurant;

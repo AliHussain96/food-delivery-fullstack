@@ -10,12 +10,20 @@ import {
   AuthRequest,
 } from "../middleware/authMiddleware";
 import User from "../models/User";
+import {
+  requireTrustedOrigin,
+} from "../middleware/requireTrustedOrigin";
 
 const router = Router();
 
 router.post("/register", register);
 router.post("/login", login);
-router.post("/logout", logout);
+router.post(
+  "/logout",
+  requireTrustedOrigin,
+  protect,
+  logout,
+);
 
 // GET /api/auth/me
 router.get("/me", protect, async (

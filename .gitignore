@@ -18,6 +18,9 @@ dist/
 # Logs
 *.log
 
+# postman
+.postman/
+
 # OS files
 .DS_Store
 Thumbs.db

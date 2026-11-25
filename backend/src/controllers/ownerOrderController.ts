@@ -1,26 +1,24 @@
-
 import { Response } from "express";
 import mongoose from "mongoose";
 
-import Order from "../models/Orders";
+import Order, { type OrderStatus } from "../models/Orders";
 import Restaurant from "../models/Restaurant";
 import { AuthRequest } from "../middleware/authMiddleware";
 
-type OrderStatus =
-  | "pending"
-  | "confirmed"
-  | "preparing"
-  | "delivered"
-  | "cancelled";
+import { publishOrderStatus } from "../services/orderEventService";
 
+// Allowed restaurant owner status transitions
 const nextStatuses: Record<OrderStatus, OrderStatus[]> = {
   pending: ["confirmed"],
   confirmed: ["preparing"],
-  preparing: ["delivered"],
+  preparing: ["ready_for_pickup"],
+  ready_for_pickup: [],
+  out_for_delivery: [],
   delivered: [],
   cancelled: [],
 };
 
+// Get restaurants belonging to the authenticated owner
 async function getOwnedRestaurantIds(ownerId: string) {
   const restaurants = await Restaurant.find({
     ownerId,
@@ -29,21 +27,21 @@ async function getOwnedRestaurantIds(ownerId: string) {
   return restaurants.map((restaurant) => restaurant._id);
 }
 
+// Check whether the order payment is actionable
 function isActionablePayment(order: {
   paymentMethod: string;
   paymentStatus: string;
 }) {
   return (
     order.paymentMethod === "COD" ||
-    (order.paymentMethod === "RAZORPAY" &&
-      order.paymentStatus === "paid")
+    (order.paymentMethod === "RAZORPAY" && order.paymentStatus === "paid")
   );
 }
 
 // GET /api/owner/orders
 export async function getOwnerOrders(
   req: AuthRequest,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     if (!req.userId) {
@@ -54,14 +52,14 @@ export async function getOwnerOrders(
       return;
     }
 
-    const restaurantIds = await getOwnedRestaurantIds(
-      req.userId
-    );
+    const restaurantIds = await getOwnedRestaurantIds(req.userId);
 
     const orders = await Order.find({
       restaurantId: { $in: restaurantIds },
       $or: [
-        { paymentMethod: "COD" },
+        {
+          paymentMethod: "COD",
+        },
         {
           paymentMethod: "RAZORPAY",
           paymentStatus: "paid",
@@ -79,6 +77,7 @@ export async function getOwnerOrders(
     });
   } catch (error) {
     console.error("Get owner orders error:", error);
+
     res.status(500).json({
       success: false,
       message: "Unable to fetch restaurant orders",
@@ -89,7 +88,7 @@ export async function getOwnerOrders(
 // GET /api/owner/orders/stats
 export async function getOwnerOrderStats(
   req: AuthRequest,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     if (!req.userId) {
@@ -100,14 +99,14 @@ export async function getOwnerOrderStats(
       return;
     }
 
-    const restaurantIds = await getOwnedRestaurantIds(
-      req.userId
-    );
+    const restaurantIds = await getOwnedRestaurantIds(req.userId);
 
     const orders = await Order.find({
       restaurantId: { $in: restaurantIds },
       $or: [
-        { paymentMethod: "COD" },
+        {
+          paymentMethod: "COD",
+        },
         {
           paymentMethod: "RAZORPAY",
           paymentStatus: "paid",
@@ -117,38 +116,56 @@ export async function getOwnerOrderStats(
       .select("status totalAmount paymentMethod paymentStatus")
       .lean();
 
+    // Initialize order statistics
     const stats = {
       totalOrders: orders.length,
       pendingOrders: 0,
       confirmedOrders: 0,
       preparingOrders: 0,
+      readyForPickupOrders: 0,
+      outForDeliveryOrders: 0,
       deliveredOrders: 0,
       cancelledOrders: 0,
       revenue: 0,
     };
 
+    // Calculate statistics
     for (const order of orders) {
       switch (order.status) {
         case "pending":
           stats.pendingOrders++;
           break;
+
         case "confirmed":
           stats.confirmedOrders++;
           break;
+
         case "preparing":
           stats.preparingOrders++;
           break;
+
+        case "ready_for_pickup":
+          stats.readyForPickupOrders++;
+          break;
+
+        case "out_for_delivery":
+          stats.outForDeliveryOrders++;
+          break;
+
         case "delivered":
           stats.deliveredOrders++;
-          // Completed-order gross value, not net profit.
+
+          // Completed-order gross value, not net profit
           stats.revenue += order.totalAmount;
           break;
+
         case "cancelled":
           stats.cancelledOrders++;
           break;
       }
     }
 
+    // Round revenue to two decimal places
     stats.revenue = Math.round(stats.revenue * 100) / 100;
 
     res.status(200).json({
@@ -157,6 +174,7 @@ export async function getOwnerOrderStats(
     });
   } catch (error) {
     console.error("Owner order stats error:", error);
+
     res.status(500).json({
       success: false,
       message: "Unable to fetch order statistics",
@@ -167,7 +185,7 @@ export async function getOwnerOrderStats(
 // GET /api/owner/orders/:orderId
 export async function getOwnerOrderById(
   req: AuthRequest,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const orderId = req.params.orderId;
@@ -184,15 +202,15 @@ export async function getOwnerOrderById(
       return;
     }
 
-    const restaurantIds = await getOwnedRestaurantIds(
-      req.userId
-    );
+    const restaurantIds = await getOwnedRestaurantIds(req.userId);
 
     const order = await Order.findOne({
       _id: orderId,
       restaurantId: { $in: restaurantIds },
       $or: [
-        { paymentMethod: "COD" },
+        {
+          paymentMethod: "COD",
+        },
         {
           paymentMethod: "RAZORPAY",
           paymentStatus: "paid",
@@ -214,6 +232,7 @@ export async function getOwnerOrderById(
     });
   } catch (error) {
     console.error("Owner order details error:", error);
+
     res.status(500).json({
       success: false,
       message: "Unable to fetch order details",
@@ -224,12 +243,13 @@ export async function getOwnerOrderById(
 // PATCH /api/owner/orders/:orderId/status
 export async function updateOwnerOrderStatus(
   req: AuthRequest,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const orderId = req.params.orderId;
     const requestedStatus = req.body?.status;
 
+    // Validate request
     if (
       !req.userId ||
       typeof orderId !== "string" ||
@@ -242,11 +262,11 @@ export async function updateOwnerOrderStatus(
       return;
     }
 
+    // Validate restaurant owner status permissions
     if (
-      typeof requestedStatus !== "string" ||
-      !["confirmed", "preparing", "delivered"].includes(
-        requestedStatus
-      )
+      requestedStatus !== "confirmed" &&
+      requestedStatus !== "preparing" &&
+      requestedStatus !== "ready_for_pickup"
     ) {
       res.status(400).json({
         success: false,
@@ -255,10 +275,10 @@ export async function updateOwnerOrderStatus(
       return;
     }
 
-    const restaurantIds = await getOwnedRestaurantIds(
-      req.userId
-    );
+    // Fetch restaurants owned by the authenticated user
+    const restaurantIds = await getOwnedRestaurantIds(req.userId);
 
+    // Verify order ownership
     const order = await Order.findOne({
       _id: orderId,
       restaurantId: { $in: restaurantIds },
@@ -272,6 +292,7 @@ export async function updateOwnerOrderStatus(
       return;
     }
 
+    // Validate payment
     if (!isActionablePayment(order)) {
       res.status(409).json({
         success: false,
@@ -280,13 +301,13 @@ export async function updateOwnerOrderStatus(
       return;
     }
 
-    const currentStatus = order.status;
+    const currentStatus: OrderStatus = order.status;
 
-    if (
-      !nextStatuses[currentStatus].includes(
-        requestedStatus as OrderStatus
-      )
-    ) {
+    // Get allowed next statuses
+    const allowedStatuses = nextStatuses[currentStatus] ?? [];
+
+    // Validate status transition
+    if (!allowedStatuses.includes(requestedStatus)) {
       res.status(409).json({
         success: false,
         message: `Cannot change status from ${currentStatus} to ${requestedStatus}`,
@@ -294,15 +315,17 @@ export async function updateOwnerOrderStatus(
       return;
     }
 
-    // Atomic update prevents concurrent requests from
-    // skipping steps or overwriting cancellations.
+    // Atomically update order status and tracking history
     const updatedOrder = await Order.findOneAndUpdate(
       {
         _id: orderId,
         restaurantId: { $in: restaurantIds },
         status: currentStatus,
+
         $or: [
-          { paymentMethod: "COD" },
+          {
+            paymentMethod: "COD",
+          },
           {
             paymentMethod: "RAZORPAY",
             paymentStatus: "paid",
@@ -310,12 +333,22 @@ export async function updateOwnerOrderStatus(
         ],
       },
       {
-        $set: { status: requestedStatus },
+        $set: {
+          status: requestedStatus,
+        },
+
+        $push: {
+          statusHistory: {
+            status: requestedStatus,
+            updatedAt: new Date(),
+            updatedBy: new mongoose.Types.ObjectId(req.userId),
+          },
+        },
       },
       {
         new: true,
         runValidators: true,
-      }
+      },
     );
 
     if (!updatedOrder) {
@@ -326,6 +359,8 @@ export async function updateOwnerOrderStatus(
       return;
     }
 
+    await publishOrderStatus(updatedOrder);
+
     res.status(200).json({
       success: true,
       message: "Order status updated successfully",
@@ -333,6 +368,7 @@ export async function updateOwnerOrderStatus(
     });
   } catch (error) {
     console.error("Update owner order status error:", error);
+
     res.status(500).json({
       success: false,
       message: "Unable to update order status",

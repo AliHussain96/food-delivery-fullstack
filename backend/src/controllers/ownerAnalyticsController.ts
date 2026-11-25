@@ -1,17 +1,18 @@
 
 import { Response } from "express";
-import Order from "../models/Orders";
+// import Order from "../models/Orders";
+import Order, { type OrderStatus } from "../models/Orders";
 import Restaurant from "../models/Restaurant";
 import { AuthRequest } from "../middleware/authMiddleware";
 import mongoose from "mongoose";
 
 // Order statuses supported by FoodNest
-type OrderStatus =
-  | "pending"
-  | "confirmed"
-  | "preparing"
-  | "delivered"
-  | "cancelled";
+// type OrderStatus =
+//   | "pending"
+//   | "confirmed"
+//   | "preparing"
+//   | "delivered"
+//   | "cancelled";
 
 interface StatusCount {
   _id: OrderStatus;
@@ -115,12 +116,14 @@ const deliveredOrders = await Order.find({
 
     // 4. Initialize order statistics
     const statuses: Record<OrderStatus, number> = {
-      pending: 0,
-      confirmed: 0,
-      preparing: 0,
-      delivered: 0,
-      cancelled: 0,
-    };
+  pending: 0,
+  confirmed: 0,
+  preparing: 0,
+  ready_for_pickup: 0,
+  out_for_delivery: 0,
+  delivered: 0,
+  cancelled: 0,
+};
 
     for (const item of statusCounts) {
       if (

@@ -20,13 +20,17 @@ export interface RestaurantPerformance {
 export interface OwnerAnalytics {
   totalRestaurants: number;
   totalOrders: number;
+
   statuses: {
     pending: number;
     confirmed: number;
     preparing: number;
+    ready_for_pickup: number;
+    out_for_delivery: number;
     delivered: number;
     cancelled: number;
   };
+
   completedOrderValue: number;
   dailySales: DailySale[];
   restaurantPerformance: RestaurantPerformance[];

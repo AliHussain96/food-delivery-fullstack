@@ -1,11 +1,10 @@
-
 import type { Order } from "@/types/order";
 
-const API_URL =
+const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
-  "http://localhost:5000";
+  "http://localhost:5000"
+).replace(/\/$/, "");
 
-// Updated for Step 25.7
 export interface PlaceOrderInput {
   customerName: string;
   phone: string;
@@ -37,13 +36,25 @@ async function parseResponse<T>(
 
   try {
     result = await response.json();
-  } catch {
+  } catch (err) {
+    // Preserve intentionally cancelled requests
+    if (
+      err instanceof Error &&
+      err.name === "AbortError"
+    ) {
+      throw err;
+    }
+
     throw new Error(
       `Invalid server response: ${response.status}`
     );
   }
 
-  if (!response.ok || !result.success || !result.data) {
+  if (
+    !response.ok ||
+    !result.success ||
+    result.data === undefined
+  ) {
     throw new Error(
       result.message ||
         `Request failed: ${response.status}`
@@ -57,32 +68,42 @@ async function parseResponse<T>(
 export async function placeOrder(
   orderData: PlaceOrderInput
 ): Promise<Order> {
-  const response = await fetch(`${API_URL}/api/orders`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    credentials: "include",
-    body: JSON.stringify(orderData),
-  });
+  const response = await fetch(
+    `${API_URL}/api/orders`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      credentials: "include",
+      body: JSON.stringify(orderData),
+    }
+  );
 
   return parseResponse<Order>(response);
 }
 
 // GET /api/orders
-export async function getAllOrders(): Promise<Order[]> {
-  const response = await fetch(`${API_URL}/api/orders`, {
-    method: "GET",
-    credentials: "include",
-    cache: "no-store",
-  });
+export async function getAllOrders(
+  signal?: AbortSignal
+): Promise<Order[]> {
+  const response = await fetch(
+    `${API_URL}/api/orders`,
+    {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      signal,
+    }
+  );
 
   return parseResponse<Order[]>(response);
 }
 
 // GET /api/orders/:id
 export async function getOrderById(
-  orderId: string
+  orderId: string,
+  signal?: AbortSignal
 ): Promise<Order> {
   const response = await fetch(
     `${API_URL}/api/orders/${encodeURIComponent(orderId)}`,
@@ -90,6 +111,7 @@ export async function getOrderById(
       method: "GET",
       credentials: "include",
       cache: "no-store",
+      signal,
     }
   );
 

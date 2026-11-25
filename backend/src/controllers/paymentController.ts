@@ -1,4 +1,3 @@
-
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Response } from "express";
 import mongoose from "mongoose";
@@ -7,10 +6,15 @@ import razorpay from "../config/razorpay";
 import Order from "../models/Orders";
 import { AuthRequest } from "../middleware/authMiddleware";
 
+import {
+  publishOrderCreated,
+  publishOrderStatus,
+} from "../services/orderEventService";
+
 function validSignature(
   orderId: string,
   paymentId: string,
-  signature: string
+  signature: string,
 ): boolean {
   const secret = process.env.RAZORPAY_KEY_SECRET;
 
@@ -24,14 +28,14 @@ function validSignature(
 
   return timingSafeEqual(
     Buffer.from(expected, "hex"),
-    Buffer.from(signature, "hex")
+    Buffer.from(signature, "hex"),
   );
 }
 
 // POST /api/payments/create-order
 export async function createPaymentOrder(
   req: AuthRequest,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const { orderId } = req.body ?? {};
@@ -80,10 +84,7 @@ export async function createPaymentOrder(
 
     const amount = Math.round(order.totalAmount * 100);
 
-    if (
-      !Number.isSafeInteger(amount) ||
-      amount < 100
-    ) {
+    if (!Number.isSafeInteger(amount) || amount < 100) {
       res.status(400).json({
         success: false,
         message: "Invalid payment amount.",
@@ -114,7 +115,7 @@ export async function createPaymentOrder(
           razorpayOrderId: paymentOrder.id,
         },
       },
-      { new: true }
+      { new: true },
     );
 
     if (!updated) {
@@ -122,8 +123,7 @@ export async function createPaymentOrder(
       // gateway order. Do not return an unlinked ID.
       res.status(409).json({
         success: false,
-        message:
-          "Payment initialization changed. Please retry.",
+        message: "Payment initialization changed. Please retry.",
       });
       return;
     }
@@ -151,7 +151,7 @@ export async function createPaymentOrder(
 // POST /api/payments/verify
 export async function verifyPayment(
   req: AuthRequest,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const {
@@ -195,7 +195,7 @@ export async function verifyPayment(
       !validSignature(
         razorpay_order_id,
         razorpay_payment_id,
-        razorpay_signature
+        razorpay_signature,
       )
     ) {
       res.status(400).json({
@@ -206,13 +206,9 @@ export async function verifyPayment(
     }
 
     // Verify the actual payment state with Razorpay.
-    const payment = await razorpay.payments.fetch(
-      razorpay_payment_id
-    );
+    const payment = await razorpay.payments.fetch(razorpay_payment_id);
 
-    const expectedAmount = Math.round(
-      order.totalAmount * 100
-    );
+    const expectedAmount = Math.round(order.totalAmount * 100);
 
     if (
       payment.order_id !== razorpay_order_id ||
@@ -222,8 +218,7 @@ export async function verifyPayment(
     ) {
       res.status(409).json({
         success: false,
-        message:
-          "Payment has not been captured for the expected amount.",
+        message: "Payment has not been captured for the expected amount.",
       });
       return;
     }
@@ -247,8 +242,7 @@ export async function verifyPayment(
     if (order.status === "cancelled") {
       res.status(409).json({
         success: false,
-        message:
-          "This order was cancelled. Payment requires reconciliation.",
+        message: "This order was cancelled. Payment requires reconciliation.",
       });
       return;
     }
@@ -268,21 +262,31 @@ export async function verifyPayment(
           razorpayPaymentId: razorpay_payment_id,
           status: "confirmed",
         },
+
+        $push: {
+          statusHistory: {
+            status: "confirmed",
+            updatedAt: new Date(),
+          },
+        },
       },
       {
         new: true,
         runValidators: true,
-      }
+      },
     );
 
     if (!updated) {
       res.status(409).json({
         success: false,
-        message:
-          "Order state changed during verification. Please refresh.",
+        message: "Order state changed during verification. Please refresh.",
       });
       return;
     }
+
+    await publishOrderCreated(updated);
+
+    await publishOrderStatus(updated);
 
     res.status(200).json({
       success: true,

@@ -35,15 +35,29 @@ export function AuthProvider({
   const [authLoading, setAuthLoading] = useState(true);
 
   const refreshUser = useCallback(async () => {
-    try {
-      const currentUser = await getCurrentUser();
-      setUser(currentUser ?? null);
-    } catch {
-      setUser(null);
-    } finally {
-      setAuthLoading(false);
-    }
-  }, []);
+  console.log("Authentication started");
+
+  try {
+    console.log("Calling getCurrentUser API");
+
+    const currentUser = await getCurrentUser();
+
+    console.log("Authentication response received", {
+      isLoggedIn: Boolean(currentUser),
+      role: currentUser?.role,
+    });
+
+    setUser(currentUser ?? null);
+  } catch (error) {
+    console.error("Authentication error:", error);
+
+    setUser(null);
+  } finally {
+    console.log("Authentication completed");
+
+    setAuthLoading(false);
+  }
+}, []);
 
   useEffect(() => {
     void refreshUser();

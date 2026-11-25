@@ -7,6 +7,8 @@ export type OwnerOrderStatus =
   | "pending"
   | "confirmed"
   | "preparing"
+  | "ready_for_pickup"
+  | "out_for_delivery"
   | "delivered"
   | "cancelled";
 
@@ -25,21 +27,40 @@ export interface OwnerOrderItem {
   quantity: number;
 }
 
+export interface OrderStatusHistory {
+  status: OwnerOrderStatus;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
 export interface OwnerOrder {
   _id: string;
   restaurantId: string;
   userId: string;
+
   customerName: string;
   phone: string;
   address: string;
+
   items: OwnerOrderItem[];
+
   subtotal: number;
   deliveryFee: number;
   taxAmount: number;
   totalAmount: number;
+
   paymentMethod: OwnerPaymentMethod;
   paymentStatus: OwnerPaymentStatus;
+
   status: OwnerOrderStatus;
+
+  deliveryPartnerId?: string;
+  assignedAt?: string;
+  pickedUpAt?: string;
+  deliveredAt?: string;
+
+  statusHistory?: OrderStatusHistory[];
+
   createdAt: string;
   updatedAt: string;
 }
@@ -49,6 +70,8 @@ export interface OwnerOrderStats {
   pendingOrders: number;
   confirmedOrders: number;
   preparingOrders: number;
+  readyForPickupOrders: number;
+  outForDeliveryOrders: number;
   deliveredOrders: number;
   cancelledOrders: number;
   revenue: number;

@@ -3,6 +3,14 @@ import { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import User from "../models/User";
 
+import {
+  disconnectUser,
+} from "../socket/socketServer";
+
+import type {
+  AuthRequest,
+} from "../middleware/authMiddleware";
+
 const COOKIE_NAME = "foodnest_token";
 const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
 
@@ -149,9 +157,13 @@ export async function login(
 
 // POST /api/auth/logout
 export async function logout(
-  req: Request,
-  res: Response
+  req: AuthRequest,
+  res: Response,
 ): Promise<void> {
+  if (req.userId) {
+    disconnectUser(req.userId);
+  }
+
   res.clearCookie(COOKIE_NAME, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

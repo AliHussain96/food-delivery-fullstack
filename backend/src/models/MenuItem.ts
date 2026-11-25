@@ -1,4 +1,3 @@
-
 import mongoose, { Schema, Document } from "mongoose";
 
 export interface IMenuItem extends Document {
@@ -51,14 +50,26 @@ const menuItemSchema = new Schema<IMenuItem>(
       default: true,
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  },
 );
 
-menuItemSchema.index({ restaurantId: 1 });
+// Existing restaurant index
+menuItemSchema.index({
+  restaurantId: 1,
+});
+
+// Step 35: Available menu item price filtering
+menuItemSchema.index({
+  restaurantId: 1,
+  isAvailable: 1,
+  price: 1,
+});
 
 const MenuItem = mongoose.model<IMenuItem>(
   "MenuItem",
-  menuItemSchema
+  menuItemSchema,
 );
 
 export default MenuItem;

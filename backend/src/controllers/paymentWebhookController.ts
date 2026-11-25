@@ -1,32 +1,28 @@
-
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Request, Response } from "express";
 
 import Order from "../models/Orders";
 
-function verifyWebhookSignature(
-  rawBody: Buffer,
-  signature: string
-): boolean {
+import {
+  publishOrderCreated,
+  publishOrderStatus,
+} from "../services/orderEventService";
+
+function verifyWebhookSignature(rawBody: Buffer, signature: string): boolean {
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
 
   if (!secret || !/^[a-f0-9]{64}$/i.test(signature)) {
     return false;
   }
 
-  const expected = createHmac("sha256", secret)
-    .update(rawBody)
-    .digest();
+  const expected = createHmac("sha256", secret).update(rawBody).digest();
 
-  return timingSafeEqual(
-    expected,
-    Buffer.from(signature, "hex")
-  );
+  return timingSafeEqual(expected, Buffer.from(signature, "hex"));
 }
 
 export async function handleRazorpayWebhook(
   req: Request,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const signature = req.header("x-razorpay-signature");
@@ -84,9 +80,7 @@ export async function handleRazorpayWebhook(
       return;
     }
 
-    const expectedAmount = Math.round(
-      order.totalAmount * 100
-    );
+    const expectedAmount = Math.round(order.totalAmount * 100);
 
     if (payment.amount !== expectedAmount) {
       console.error("Webhook payment amount mismatch", {
@@ -136,11 +130,18 @@ export async function handleRazorpayWebhook(
           razorpayPaymentId: payment.id,
           status: "confirmed",
         },
+
+        $push: {
+          statusHistory: {
+            status: "confirmed",
+            updatedAt: new Date(),
+          },
+        },
       },
       {
         new: true,
         runValidators: true,
-      }
+      },
     );
 
     if (!updated) {
@@ -163,6 +164,10 @@ export async function handleRazorpayWebhook(
       });
       return;
     }
+
+    await publishOrderCreated(updated);
+
+    await publishOrderStatus(updated);
 
     res.status(200).json({
       success: true,

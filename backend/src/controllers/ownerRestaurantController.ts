@@ -239,3 +239,115 @@ export async function updateMyRestaurant(
     });
   }
 }
+
+// POST /api/owner/restaurants
+export async function createOwnerRestaurant(
+  req: AuthRequest,
+  res: Response
+): Promise<void> {
+  try {
+    // Validate authenticated owner
+    if (!req.userId || !mongoose.isValidObjectId(req.userId)) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+      return;
+    }
+
+    const body = req.body;
+
+    // Validate request body
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid request body",
+      });
+      return;
+    }
+
+    const requiredFields = [
+      "name",
+      "cuisine",
+      "description",
+      "image",
+      "deliveryTime",
+      "city",
+      "area",
+    ] as const;
+
+    const restaurantData: Record<string, string> = {};
+
+    // Validate restaurant fields
+    for (const field of requiredFields) {
+      const value = body[field];
+
+      if (typeof value !== "string" || !value.trim()) {
+        res.status(400).json({
+          success: false,
+          message: `${field} is required`,
+        });
+        return;
+      }
+
+      restaurantData[field] = value.trim();
+    }
+
+    // Validate delivery areas
+    if (
+      !Array.isArray(body.deliveryAreas) ||
+      body.deliveryAreas.length === 0 ||
+      !body.deliveryAreas.every(
+        (area: unknown) =>
+          typeof area === "string" && area.trim().length > 0
+      )
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "At least one valid delivery area is required",
+      });
+      return;
+    }
+
+    const deliveryAreas = [
+      ...new Set(
+        (body.deliveryAreas as string[]).map((area) =>
+          area.trim()
+        )
+      ),
+    ];
+
+    // Create restaurant
+    const restaurant = await Restaurant.create({
+      ...restaurantData,
+
+      deliveryAreas,
+
+      ownerId: new mongoose.Types.ObjectId(req.userId),
+
+      rating: 0,
+      totalReviews: 0,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Restaurant created successfully",
+      data: restaurant,
+    });
+  } catch (error) {
+    console.error("Create restaurant error:", error);
+
+    if (error instanceof mongoose.Error.ValidationError) {
+      res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+      return;
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to create restaurant",
+    });
+  }
+}

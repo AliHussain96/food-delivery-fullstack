@@ -1,4 +1,3 @@
-
 export interface Restaurant {
   _id: string;
   name: string;
@@ -13,6 +12,11 @@ export interface Restaurant {
   city?: string;
   area?: string;
   deliveryAreas?: string[];
+
+  // Step 35: Calculated menu statistics
+  startingPrice?: number | null;
+  maximumPrice?: number | null;
+  availableMenuItems?: number;
 
   createdAt?: string;
   updatedAt?: string;

@@ -1,4 +1,3 @@
-
 "use client";
 
 import { Suspense, useState } from "react";
@@ -8,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 
 import AuthNav from "./AuthNav";
 import LocationSelector from "./LocationSelector";
+import NotificationBell from "./notifications/NotificationBell";
 
 const navLinks = [
   { name: "Home", href: "/", icon: "⌂" },
@@ -99,16 +99,22 @@ export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] =
     useState(false);
 
-  // NEW: Get logged-in user to identify restaurant owners
   const { user } = useAuth();
 
-  const isOwner = user?.role === "restaurant_owner";
+  // Identify restaurant owner
+  const isOwner =
+    user?.role === "restaurant_owner";
+
+  // Identify delivery partner
+  const isDeliveryPartner =
+    user?.role === "delivery_partner";
 
   return (
     <header className="sticky top-0 z-50 border-b border-orange-100 bg-white/95 shadow-sm backdrop-blur-md">
+
       <nav className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:px-5 lg:px-6">
 
-        {/* FoodNest logo */}
+        {/* FoodNest Logo */}
         <Link
           href="/"
           onClick={() => setMobileMenuOpen(false)}
@@ -126,8 +132,9 @@ export default function Navbar() {
           </span>
         </Link>
 
-        {/* Desktop navigation links */}
+        {/* Desktop Navigation Links */}
         <div className="hidden items-center gap-0 xl:flex">
+
           <Suspense
             fallback={
               <NavigationLinks pathname={null} />
@@ -136,7 +143,7 @@ export default function Navbar() {
             <PathnameNavigation />
           </Suspense>
 
-          {/* NEW: Owner Dashboard button */}
+          {/* Desktop Owner Dashboard */}
           {isOwner && (
             <Link
               href="/owner/dashboard"
@@ -146,20 +153,36 @@ export default function Navbar() {
               <span>Dashboard</span>
             </Link>
           )}
+
+          {/* Desktop Delivery Partner Dashboard */}
+          {isDeliveryPartner && (
+            <Link
+              href="/delivery/dashboard"
+              className="ml-3 inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-orange-600 hover:shadow-md"
+            >
+              <span className="text-lg">🛵</span>
+              <span>Delivery Dashboard</span>
+            </Link>
+          )}
+
         </div>
 
-        {/* Location, authentication and menu */}
-        <div className="flex shrink-0 items-center gap-1.5">
+        {/* Location, Authentication and Menu */}
+        {/* Location, Authentication and Menu */}
+<div className="flex shrink-0 items-center gap-1.5">
 
-          {/* Small Deliver To button */}
-          <LocationSelector />
+  {/* Deliver To Button */}
+  <LocationSelector />
 
-          {/* Desktop authentication and Admin Dashboard */}
-          <div className="hidden shrink-0 xl:block">
-            <AuthNav />
-          </div>
+  {/* Real-time Notification Bell */}
+  {user && <NotificationBell />}
 
-          {/* Mobile and tablet menu button */}
+  {/* Desktop Authentication and Admin Dashboard */}
+  <div className="hidden shrink-0 xl:block">
+    <AuthNav />
+  </div>
+
+          {/* Mobile and Tablet Menu Button */}
           <button
             type="button"
             onClick={() =>
@@ -178,10 +201,11 @@ export default function Navbar() {
               {mobileMenuOpen ? "✕" : "☰"}
             </span>
           </button>
+
         </div>
       </nav>
 
-      {/* Mobile and tablet navigation */}
+      {/* Mobile and Tablet Navigation */}
       {mobileMenuOpen && (
         <div
           id="mobile-navigation"
@@ -189,6 +213,7 @@ export default function Navbar() {
         >
           <div className="mx-auto flex max-w-[1440px] flex-col gap-1">
 
+            {/* Mobile Navigation Links */}
             <Suspense
               fallback={
                 <NavigationLinks
@@ -208,7 +233,7 @@ export default function Navbar() {
               />
             </Suspense>
 
-            {/* NEW: Owner Dashboard button for mobile */}
+            {/* Mobile Owner Dashboard */}
             {isOwner && (
               <Link
                 href="/owner/dashboard"
@@ -222,10 +247,25 @@ export default function Navbar() {
               </Link>
             )}
 
-            {/* Authentication and Admin Dashboard */}
+            {/* Mobile Delivery Partner Dashboard */}
+            {isDeliveryPartner && (
+              <Link
+                href="/delivery/dashboard"
+                onClick={() =>
+                  setMobileMenuOpen(false)
+                }
+                className="mt-2 flex w-full items-center gap-3 rounded-xl bg-orange-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-orange-600"
+              >
+                <span className="text-lg">🛵</span>
+                <span>Delivery Dashboard</span>
+              </Link>
+            )}
+
+            {/* Mobile Authentication and Admin Dashboard */}
             <div className="mt-4 border-t border-gray-100 pt-4">
               <AuthNav />
             </div>
+
           </div>
         </div>
       )}

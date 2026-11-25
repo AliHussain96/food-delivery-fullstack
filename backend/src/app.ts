@@ -15,6 +15,7 @@ import deliveryRoutes from "./routes/deliveryRoutes";
 import paymentRoutes from "./routes/paymentRoutes";
 import { handleRazorpayWebhook } from "./controllers/paymentWebhookController";
 import ownerRestaurantRoutes from "./routes/ownerRestaurantRoutes";
+import notificationRoutes from "./routes/notificationRoutes";
 
 const app = express();
 
@@ -82,5 +83,7 @@ app.use("/api/delivery", deliveryRoutes);
 app.use("/api/payments", paymentRoutes);
 
 app.use("/api/owner", ownerRestaurantRoutes);
+
+app.use("/api/notifications", notificationRoutes);
 
 export default app;

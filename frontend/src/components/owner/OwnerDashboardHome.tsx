@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSocket } from "@/context/SocketContext";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -26,6 +27,7 @@ import {
   Wallet,
   Menu,
   X,
+  Plus,
 } from "lucide-react";
 
 import {
@@ -38,6 +40,8 @@ import {
   type OwnerRestaurant,
 } from "@/services/ownerRestaurantService";
 
+
+
 const currency = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
@@ -45,6 +49,7 @@ const currency = new Intl.NumberFormat("en-IN", {
 });
 
 export default function OwnerDashboardHome() {
+  const { socket } = useSocket();
   const [analytics, setAnalytics] = useState<OwnerAnalytics | null>(null);
 
   const [restaurants, setRestaurants] = useState<OwnerRestaurant[]>([]);
@@ -98,6 +103,27 @@ export default function OwnerDashboardHome() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!socket) return;
+    const controller = new AbortController();
+    const refreshAnalytics = () => {
+      void getOwnerAnalytics(controller.signal).then((data) => {
+        if (!controller.signal.aborted) setAnalytics(data);
+      }).catch((err) => {
+        if (!controller.signal.aborted) console.error(err);
+      });
+    };
+    socket.on("order:created", refreshAnalytics);
+    socket.on("order:status_updated", refreshAnalytics);
+    socket.on("connect", refreshAnalytics);
+    return () => {
+      controller.abort();
+      socket.off("order:created", refreshAnalytics);
+      socket.off("order:status_updated", refreshAnalytics);
+      socket.off("connect", refreshAnalytics);
+    };
+  }, [socket]);
 
   async function refresh() {
     try {
@@ -407,27 +433,44 @@ export default function OwnerDashboardHome() {
               className="scroll-mt-6 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm lg:p-8"
             >
               <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-2xl font-bold">My Restaurants</h2>
-                  <p className="mt-1 text-sm text-gray-500">
-                    Manage menus and restaurant details.
-                  </p>
-                </div>
+  <div>
+    <h2 className="text-2xl font-bold">
+      My Restaurants
+    </h2>
 
-                <div className="relative w-full sm:w-80">
-                  <Search
-                    size={19}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                  />
+    <p className="mt-1 text-sm text-gray-500">
+      Manage menus and restaurant details.
+    </p>
+  </div>
 
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search restaurants..."
-                    className="w-full rounded-xl border border-gray-200 py-3 pl-10 pr-4 text-gray-900 outline-none focus:border-orange-500"
-                  />
-                </div>
-              </div>
+  <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
+
+    {/* Search Restaurants */}
+    <div className="relative w-full sm:w-64">
+      <Search
+        size={19}
+        className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+      />
+
+      <input
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search restaurants..."
+        className="w-full rounded-xl border border-gray-200 py-3 pl-10 pr-4 text-gray-900 outline-none focus:border-orange-500"
+      />
+    </div>
+
+    {/* Add Restaurant Button */}
+    <Link
+      href="/owner/restaurants/new"
+      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-600 sm:w-auto"
+    >
+      <Plus size={20} />
+      Add Restaurant
+    </Link>
+
+  </div>
+</div>
 
               <div className="mt-6 overflow-x-auto">
                 <table className="w-full min-w-[700px] text-left">
@@ -505,7 +548,7 @@ export default function OwnerDashboardHome() {
                   </Link>
                 </div>
 
-                <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
                   {Object.entries(analytics.statuses).map(([status, count]) => (
                     <Link
                       key={status}
@@ -514,7 +557,7 @@ export default function OwnerDashboardHome() {
                     >
                       <p className="text-3xl font-extrabold">{count}</p>
                       <p className="mt-2 text-sm font-medium capitalize text-gray-500">
-                        {status}
+                        {status.replaceAll("_", " ")}
                       </p>
                     </Link>
                   ))}

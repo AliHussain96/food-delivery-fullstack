@@ -4,7 +4,12 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-
+import { useSocket } from "@/context/SocketContext";
+import {
+  getDeliveryPartners,
+  assignDeliveryPartner,
+  type DeliveryPartner,
+} from "@/services/deliveryPartnerService";
 
 import {
   getMyRestaurants,
@@ -23,19 +28,21 @@ import {
 const nextStatus: Partial<Record<OwnerOrderStatus, OwnerOrderStatus>> = {
   pending: "confirmed",
   confirmed: "preparing",
-  preparing: "delivered",
+  preparing: "ready_for_pickup",
 };
 
 const buttonLabels: Partial<Record<OwnerOrderStatus, string>> = {
   pending: "Confirm Order",
   confirmed: "Start Preparing",
-  preparing: "Mark Delivered",
+  preparing: "Mark Ready for Pickup",
 };
 
 const statusColors: Record<OwnerOrderStatus, string> = {
   pending: "bg-yellow-100 text-yellow-800",
   confirmed: "bg-blue-100 text-blue-800",
   preparing: "bg-purple-100 text-purple-800",
+  ready_for_pickup: "bg-orange-100 text-orange-800",
+  out_for_delivery: "bg-cyan-100 text-cyan-800",
   delivered: "bg-green-100 text-green-800",
   cancelled: "bg-red-100 text-red-800",
 };
@@ -47,6 +54,8 @@ const emptyStats: OwnerOrderStats = {
   pendingOrders: 0,
   confirmedOrders: 0,
   preparingOrders: 0,
+  readyForPickupOrders: 0,
+  outForDeliveryOrders: 0,
   deliveredOrders: 0,
   cancelledOrders: 0,
   revenue: 0,
@@ -69,6 +78,12 @@ function OwnerOrdersContent() {
   const searchParams = useSearchParams();
   const { user, authLoading } = useAuth();
 
+  const { socket, isConnected } = useSocket();
+  const [partners, setPartners] = useState<DeliveryPartner[]>([]);
+  const [partnerError, setPartnerError] = useState("");
+  const [selectedPartners, setSelectedPartners] = useState<
+    Record<string, string>
+  >({});
   const isOwner = user?.role === "restaurant_owner";
 
   const [orders, setOrders] = useState<OwnerOrder[]>([]);
@@ -92,11 +107,20 @@ function OwnerOrdersContent() {
   useEffect(() => {
     const status = searchParams.get("status");
     const validStatuses: FilterStatus[] = [
-      "all", "pending", "confirmed", "preparing", "delivered", "cancelled",
+      "all",
+      "pending",
+      "confirmed",
+      "preparing",
+      "ready_for_pickup",
+      "out_for_delivery",
+      "delivered",
+      "cancelled",
     ];
-    setFilter(validStatuses.includes(status as FilterStatus)
-      ? (status as FilterStatus)
-      : "all");
+    setFilter(
+      validStatuses.includes(status as FilterStatus)
+        ? (status as FilterStatus)
+        : "all",
+    );
   }, [searchParams]);
 
   useEffect(() => {
@@ -111,20 +135,32 @@ function OwnerOrdersContent() {
       }
     }
     void fetchRestaurants();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [authLoading, isOwner]);
 
   const loadOrders = useCallback(async (signal?: AbortSignal) => {
-    const [orderData, statsData] = await Promise.all([
-      getOwnerOrders(signal),
-      getOwnerOrderStats(signal),
-    ]);
+    try {
+      const [orderData, statsData] = await Promise.all([
+        getOwnerOrders(signal),
+        getOwnerOrderStats(signal),
+      ]);
 
-    if (signal?.aborted) return;
+      if (signal?.aborted) return;
 
-    setOrders(orderData);
-    setStats(statsData);
-    setLastUpdated(new Date());
+      setOrders(orderData);
+      setStats(statsData);
+      setLastUpdated(new Date());
+    } catch (err) {
+      if (signal?.aborted) return;
+
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+
+      throw err;
+    }
   }, []);
 
   useEffect(() => {
@@ -189,6 +225,93 @@ function OwnerOrdersContent() {
 
     return () => controller.abort();
   }, [authLoading, isOwner, loadOrders]);
+
+  useEffect(() => {
+    if (authLoading || !isOwner) return;
+    const controller = new AbortController();
+    getDeliveryPartners(controller.signal)
+      .then(setPartners)
+      .catch((err) => {
+        if (!controller.signal.aborted)
+          setPartnerError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load delivery partners",
+          );
+      });
+    return () => controller.abort();
+  }, [authLoading, isOwner]);
+
+  useEffect(() => {
+    if (!socket || authLoading || !isOwner) return;
+
+    let controller: AbortController | undefined;
+
+    const refresh = async () => {
+      // Cancel the previous request
+      controller?.abort();
+
+      // Create a new controller for the current request
+      const currentController = new AbortController();
+
+      controller = currentController;
+
+      try {
+        await loadOrders(currentController.signal);
+      } catch (err) {
+        // Ignore intentionally cancelled requests
+        if (currentController.signal.aborted) {
+          return;
+        }
+
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+
+        // Log genuine API errors only
+        console.error("Socket order refresh failed:", err);
+      }
+    };
+
+    socket.on("order:created", refresh);
+    socket.on("order:status_updated", refresh);
+    socket.on("delivery:assigned", refresh);
+    socket.on("connect", refresh);
+
+    if (socket.connected) {
+      void refresh();
+    }
+
+    return () => {
+      socket.off("order:created", refresh);
+      socket.off("order:status_updated", refresh);
+      socket.off("delivery:assigned", refresh);
+      socket.off("connect", refresh);
+
+      controller?.abort();
+    };
+  }, [socket, authLoading, isOwner, loadOrders]);
+
+  async function handleAssignment(order: OwnerOrder) {
+    const partnerId = selectedPartners[order._id];
+    if (!partnerId || updatingId) return;
+    setUpdatingId(order._id);
+    setError("");
+    setSuccess("");
+    try {
+      await assignDeliveryPartner(order._id, partnerId);
+      setSuccess("Delivery partner assigned successfully.");
+      await loadOrders();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to assign delivery partner",
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  }
 
   async function handleRefresh() {
     try {
@@ -419,7 +542,9 @@ function OwnerOrdersContent() {
               {lastUpdated
                 ? `Last updated: ${lastUpdated.toLocaleTimeString("en-IN")}`
                 : "Waiting for first update"}
-              {" · "}Auto-refresh every 30 seconds
+              {" · "}
+              {isConnected ? "Live connected" : "Socket disconnected"} ·
+              Auto-refresh every 30 seconds
             </p>
           </div>
         </section>
@@ -433,6 +558,8 @@ function OwnerOrdersContent() {
                 "pending",
                 "confirmed",
                 "preparing",
+                "ready_for_pickup",
+                "out_for_delivery",
                 "delivered",
                 "cancelled",
               ] as FilterStatus[]
@@ -447,7 +574,7 @@ function OwnerOrdersContent() {
                     : "border border-gray-200 bg-white text-gray-800 hover:bg-gray-100"
                 }`}
               >
-                {status}
+                {status.replaceAll("_", " ")}
               </button>
             ))}
           </div>
@@ -500,7 +627,7 @@ function OwnerOrdersContent() {
                           statusColors[order.status]
                         }`}
                       >
-                        {order.status}
+                        {order.status.replaceAll("_", " ")}
                       </span>
                     </div>
 
@@ -580,6 +707,73 @@ function OwnerOrdersContent() {
                       </p>
                     </div>
 
+                    <div className="mt-5 rounded-xl border border-gray-200 p-4">
+                      <h3 className="font-semibold text-gray-900">
+                        Delivery Partner
+                      </h3>
+                      {order.deliveryPartnerId ? (
+                        <p className="mt-2 text-sm text-green-700">
+                          Assigned:{" "}
+                          {partners.find(
+                            (p) => p._id === order.deliveryPartnerId,
+                          )?.name ?? order.deliveryPartnerId}
+                        </p>
+                      ) : order.status === "ready_for_pickup" &&
+                        (order.paymentMethod === "COD" ||
+                          order.paymentStatus === "paid") ? (
+                        <div className="mt-3 space-y-2">
+                          {partnerError && (
+                            <p className="text-sm text-red-700">
+                              {partnerError}
+                            </p>
+                          )}
+                          <select
+                            aria-label="Select delivery partner"
+                            className="w-full rounded-lg border border-gray-300 bg-white p-3 text-gray-900"
+                            value={selectedPartners[order._id] ?? ""}
+                            onChange={(e) =>
+                              setSelectedPartners((old) => ({
+                                ...old,
+                                [order._id]: e.target.value,
+                              }))
+                            }
+                          >
+                            <option value="" className="bg-white text-gray-900">
+                              {partners.length
+                                ? "Select delivery partner"
+                                : "No partners available"}
+                            </option>
+
+                            {partners.map((partner) => (
+                              <option
+                                key={partner._id}
+                                value={partner._id}
+                                className="bg-white text-gray-900"
+                              >
+                                {partner.name}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={
+                              !selectedPartners[order._id] ||
+                              updatingId !== null
+                            }
+                            onClick={() => void handleAssignment(order)}
+                            className="w-full rounded-lg bg-orange-500 p-3 font-semibold text-white disabled:opacity-50"
+                          >
+                            {updatingId === order._id
+                              ? "Assigning..."
+                              : "Assign Delivery Partner"}
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-sm text-gray-500">
+                          No delivery partner assigned.
+                        </p>
+                      )}
+                    </div>
                     <div className="mt-5 flex flex-wrap gap-3">
                       {canUpdate && newStatus && (
                         <button
@@ -617,15 +811,16 @@ function OwnerOrdersContent() {
   );
 }
 
-
 // useSearchParams must render inside Suspense in Next.js App Router.
 export default function OwnerOrdersPage() {
   return (
-    <Suspense fallback={
-      <main className="flex min-h-screen items-center justify-center bg-gray-50 text-gray-700">
-        Loading restaurant orders...
-      </main>
-    }>
+    <Suspense
+      fallback={
+        <main className="flex min-h-screen items-center justify-center bg-gray-50 text-gray-700">
+          Loading restaurant orders...
+        </main>
+      }
+    >
       <OwnerOrdersContent />
     </Suspense>
   );
