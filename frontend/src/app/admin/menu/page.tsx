@@ -26,7 +26,8 @@ import {
 import type {
   Restaurant,
   MenuItem,
-  MenuItemInput,
+  CreateMenuItemInput,
+  UpdateMenuItemInput,
 } from "@/types/management";
 
 function AdminMenuContent() {
@@ -90,21 +91,86 @@ function AdminMenuContent() {
     (item) => item.restaurantId === selectedRestaurant
   );
 
-  async function handleSave(data: MenuItemInput) {
-    if (editing) {
-      await updateMenuItem(editing._id, data);
-    } else {
-      if (!selectedRestaurant) {
-        throw new Error("Please select a restaurant first");
-      }
-
-      await createMenuItem(selectedRestaurant, data);
+  async function handleSave(
+  data:
+    | CreateMenuItemInput
+    | UpdateMenuItemInput,
+) {
+  if (editing) {
+    // Update existing menu item
+    await updateMenuItem(
+      editing._id,
+      data,
+    );
+  } else {
+    // Validate selected restaurant
+    if (!selectedRestaurant) {
+      throw new Error(
+        "Please select a restaurant first",
+      );
     }
 
-    setEditing(null);
-    setShowForm(false);
-    await loadData();
+    // Validate required creation fields
+    if (
+      typeof data.name !== "string" ||
+      typeof data.description !== "string" ||
+      typeof data.price !== "number" ||
+      !Number.isFinite(data.price) ||
+      data.price < 0 ||
+      typeof data.category !== "string" ||
+      typeof data.isAvailable !== "boolean"
+    ) {
+      throw new Error(
+        "Missing or invalid menu item fields",
+      );
+    }
+
+    const menuFields = {
+      name: data.name,
+      description: data.description,
+      price: data.price,
+      category: data.category,
+      isAvailable: data.isAvailable,
+    };
+
+    // Create with uploaded image
+    if (
+      typeof data.imageId === "string" &&
+      data.imageId.trim()
+    ) {
+      await createMenuItem(
+        selectedRestaurant,
+        {
+          ...menuFields,
+          imageId: data.imageId,
+        },
+      );
+    }
+
+    // Create with external image URL
+    else if (
+      typeof data.image === "string" &&
+      data.image.trim()
+    ) {
+      await createMenuItem(
+        selectedRestaurant,
+        {
+          ...menuFields,
+          image: data.image,
+        },
+      );
+    } else {
+      throw new Error(
+        "Food item image is required",
+      );
+    }
   }
+
+  setEditing(null);
+  setShowForm(false);
+
+  await loadData();
+}
 
   async function handleDelete(item: MenuItem) {
     if (!window.confirm(`Delete "${item.name}"?`)) return;
@@ -124,31 +190,31 @@ function AdminMenuContent() {
     }
   }
 
-  async function toggleAvailability(item: MenuItem) {
-    setBusyId(item._id);
-    setError("");
+  async function toggleAvailability(
+  item: MenuItem,
+) {
+  setBusyId(item._id);
+  setError("");
 
-    try {
-      await updateMenuItem(item._id, {
-        name: item.name,
-        description: item.description,
-        price: item.price,
-        image: item.image,
-        category: item.category,
+  try {
+    await updateMenuItem(
+      item._id,
+      {
         isAvailable: !item.isAvailable,
-      });
+      },
+    );
 
-      await loadData();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to update availability"
-      );
-    } finally {
-      setBusyId(null);
-    }
+    await loadData();
+  } catch (err) {
+    setError(
+      err instanceof Error
+        ? err.message
+        : "Failed to update availability",
+    );
+  } finally {
+    setBusyId(null);
   }
+}
 
   if (authLoading || !isAdmin) {
     return (

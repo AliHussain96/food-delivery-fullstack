@@ -6,8 +6,11 @@ export interface IMenuItem extends Document {
   description: string;
   price: number;
   image: string;
+  imagePublicId?: string;
   category: string;
   isAvailable: boolean;
+  // imagePublicId?: string;
+  imageId?: mongoose.Types.ObjectId;
 }
 
 const menuItemSchema = new Schema<IMenuItem>(
@@ -40,6 +43,18 @@ const menuItemSchema = new Schema<IMenuItem>(
       required: true,
     },
 
+    // Step 36: Cloudinary image identifier
+    imagePublicId: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+
+    imageId: {
+      type: Schema.Types.ObjectId,
+      ref: "UploadedImage",
+    },
+
     category: {
       type: String,
       required: true,
@@ -67,9 +82,16 @@ menuItemSchema.index({
   price: 1,
 });
 
-const MenuItem = mongoose.model<IMenuItem>(
-  "MenuItem",
-  menuItemSchema,
-);
+// Step 36: Image reference lookup indexes
+
+menuItemSchema.index({
+  imageId: 1,
+});
+
+menuItemSchema.index({
+  image: 1,
+});
+
+const MenuItem = mongoose.model<IMenuItem>("MenuItem", menuItemSchema);
 
 export default MenuItem;

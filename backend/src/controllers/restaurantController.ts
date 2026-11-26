@@ -4,6 +4,20 @@ import mongoose, { type PipelineStage } from "mongoose";
 import Restaurant from "../models/Restaurant";
 import MenuItem from "../models/MenuItem";
 
+import type {
+  AuthRequest,
+} from "../middleware/authMiddleware";
+
+import {
+  createWithImage,
+  updateWithImage,
+  deleteWithImage,
+} from "../services/imageCrudService";
+
+import {
+  ImageAttachmentError,
+} from "../services/imageAttachmentService";
+
 // Escape special characters in search input
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -678,12 +692,73 @@ export async function getRestaurantById(
 }
 
 // POST: Create a new restaurant
+// POST: Create a new restaurant
 export async function createRestaurant(
   req: Request,
   res: Response,
 ): Promise<void> {
   try {
-    const restaurant = await Restaurant.create(req.body);
+    const userId =
+      (req as AuthRequest).userId;
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+
+      return;
+    }
+
+    const body = req.body;
+
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid request body",
+      });
+
+      return;
+    }
+
+    const allowedFields = [
+      "name",
+      "cuisine",
+      "rating",
+      "deliveryTime",
+      "description",
+      "totalReviews",
+      "ownerId",
+      "city",
+      "area",
+      "deliveryAreas",
+    ];
+
+    const data: Record<string, unknown> = {};
+
+    for (const field of allowedFields) {
+      if (
+        Object.prototype.hasOwnProperty.call(
+          body,
+          field,
+        )
+      ) {
+        data[field] = body[field];
+      }
+    }
+
+    const restaurant =
+      await createWithImage(
+        Restaurant,
+        "restaurants",
+        userId,
+        body,
+        data,
+      );
 
     res.status(201).json({
       success: true,
@@ -691,13 +766,33 @@ export async function createRestaurant(
       data: restaurant,
     });
   } catch (error) {
-    if (error instanceof mongoose.Error.ValidationError) {
+    if (
+      error instanceof ImageAttachmentError
+    ) {
+      res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+
+      return;
+    }
+
+    if (
+      error instanceof mongoose.Error.ValidationError ||
+      error instanceof mongoose.Error.CastError
+    ) {
       res.status(400).json({
         success: false,
         message: error.message,
       });
+
       return;
     }
+
+    console.error(
+      "Create restaurant error:",
+      error,
+    );
 
     res.status(500).json({
       success: false,
@@ -714,11 +809,39 @@ export async function updateRestaurant(
   try {
     const { id } = req.params;
 
+    const userId =
+      (req as AuthRequest).userId;
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+
+      return;
+    }
+
     if (!mongoose.isValidObjectId(id)) {
       res.status(400).json({
         success: false,
         message: "Invalid restaurant ID",
       });
+
+      return;
+    }
+
+    const body = req.body;
+
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid request body",
+      });
+
       return;
     }
 
@@ -726,7 +849,6 @@ export async function updateRestaurant(
       "name",
       "cuisine",
       "deliveryTime",
-      "image",
       "description",
       "city",
       "area",
@@ -736,27 +858,32 @@ export async function updateRestaurant(
     const updates: Record<string, unknown> = {};
 
     for (const field of allowedFields) {
-      if (Object.prototype.hasOwnProperty.call(req.body, field)) {
-        updates[field] = req.body[field];
+      if (
+        Object.prototype.hasOwnProperty.call(
+          body,
+          field,
+        )
+      ) {
+        updates[field] = body[field];
       }
     }
 
-    const restaurant = await Restaurant.findByIdAndUpdate(
-      id,
-      {
-        $set: updates,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
+    const restaurant =
+      await updateWithImage(
+        Restaurant,
+        "restaurants",
+        userId,
+        { _id: id },
+        body,
+        updates,
+      );
 
     if (!restaurant) {
       res.status(404).json({
         success: false,
         message: "Restaurant not found",
       });
+
       return;
     }
 
@@ -766,13 +893,33 @@ export async function updateRestaurant(
       data: restaurant,
     });
   } catch (error) {
-    if (error instanceof mongoose.Error.ValidationError) {
+    if (
+      error instanceof ImageAttachmentError
+    ) {
+      res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+
+      return;
+    }
+
+    if (
+      error instanceof mongoose.Error.ValidationError ||
+      error instanceof mongoose.Error.CastError
+    ) {
       res.status(400).json({
         success: false,
         message: error.message,
       });
+
       return;
     }
+
+    console.error(
+      "Update restaurant error:",
+      error,
+    );
 
     res.status(500).json({
       success: false,
@@ -794,25 +941,36 @@ export async function deleteRestaurant(
         success: false,
         message: "Invalid restaurant ID",
       });
+
       return;
     }
 
-    const restaurant = await Restaurant.findByIdAndDelete(id);
+    const restaurant =
+      await deleteWithImage(
+        Restaurant,
+        "restaurants",
+        { _id: id },
+      );
 
     if (!restaurant) {
       res.status(404).json({
         success: false,
         message: "Restaurant not found",
       });
+
       return;
     }
 
     res.status(200).json({
       success: true,
       message: "Restaurant deleted successfully",
-      data: restaurant,
     });
   } catch (error) {
+    console.error(
+      "Delete restaurant error:",
+      error,
+    );
+
     res.status(500).json({
       success: false,
       message: "Failed to delete restaurant",

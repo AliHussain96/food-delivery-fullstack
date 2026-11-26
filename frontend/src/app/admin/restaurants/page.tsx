@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -17,7 +16,8 @@ import {
 
 import type {
   Restaurant,
-  RestaurantInput,
+  CreateRestaurantInput,
+  UpdateRestaurantInput,
 } from "@/types/management";
 
 export default function AdminRestaurantsPage() {
@@ -42,7 +42,7 @@ export default function AdminRestaurantsPage() {
       setRestaurants(data);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to load restaurants"
+        err instanceof Error ? err.message : "Failed to load restaurants",
       );
     } finally {
       setLoading(false);
@@ -60,21 +60,55 @@ export default function AdminRestaurantsPage() {
     void loadRestaurants();
   }, [authLoading, isAdmin, user, router, loadRestaurants]);
 
-  async function handleSave(data: RestaurantInput) {
+  async function handleSave(
+    data: CreateRestaurantInput | UpdateRestaurantInput,
+  ) {
     if (editing) {
       await updateRestaurant(editing._id, data);
     } else {
-      await createRestaurant(data);
+      // Validate required creation fields
+      if (
+        typeof data.name !== "string" ||
+        typeof data.cuisine !== "string" ||
+        typeof data.rating !== "number" ||
+        typeof data.deliveryTime !== "string" ||
+        typeof data.description !== "string"
+      ) {
+        throw new Error("Missing required restaurant fields");
+      }
+
+      const restaurantFields = {
+        name: data.name,
+        cuisine: data.cuisine,
+        rating: data.rating,
+        deliveryTime: data.deliveryTime,
+        description: data.description,
+      };
+
+      if (typeof data.imageId === "string" && data.imageId.trim()) {
+        await createRestaurant({
+          ...restaurantFields,
+          imageId: data.imageId,
+        });
+      } else if (typeof data.image === "string" && data.image.trim()) {
+        await createRestaurant({
+          ...restaurantFields,
+          image: data.image,
+        });
+      } else {
+        throw new Error("Restaurant image is required");
+      }
     }
 
     setShowForm(false);
     setEditing(null);
+
     await loadRestaurants();
   }
 
   async function handleDelete(restaurant: Restaurant) {
     const confirmed = window.confirm(
-      `Delete "${restaurant.name}"? This action cannot be undone.`
+      `Delete "${restaurant.name}"? This action cannot be undone.`,
     );
 
     if (!confirmed) return;
@@ -86,9 +120,7 @@ export default function AdminRestaurantsPage() {
       await deleteRestaurant(restaurant._id);
       await loadRestaurants();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Delete failed"
-      );
+      setError(err instanceof Error ? err.message : "Delete failed");
     } finally {
       setDeletingId(null);
     }
@@ -210,9 +242,7 @@ export default function AdminRestaurantsPage() {
                       disabled={deletingId !== null}
                       className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white hover:bg-red-700 disabled:opacity-50"
                     >
-                      {deletingId === restaurant._id
-                        ? "Deleting..."
-                        : "Delete"}
+                      {deletingId === restaurant._id ? "Deleting..." : "Delete"}
                     </button>
                   </div>
                 </div>

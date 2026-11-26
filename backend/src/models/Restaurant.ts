@@ -6,6 +6,9 @@ export interface IRestaurant extends Document {
   rating: number;
   deliveryTime: string;
   image: string;
+  // imagePublicId?: string;
+  imageId?: mongoose.Types.ObjectId;
+  imagePublicId?: string;
   description: string;
   totalReviews: number;
   ownerId?: mongoose.Types.ObjectId;
@@ -50,6 +53,16 @@ const restaurantSchema = new Schema<IRestaurant>(
     image: {
       type: String,
       required: true,
+    },
+
+    imagePublicId: {
+      type: String,
+      trim: true,
+    },
+
+    imageId: {
+      type: Schema.Types.ObjectId,
+      ref: "UploadedImage",
     },
 
     description: {
@@ -104,11 +117,22 @@ restaurantSchema.index({
   _id: 1,
 });
 
+// Step 36: Image reference lookup indexes
+
+restaurantSchema.index({
+  imageId: 1,
+});
+
+restaurantSchema.index({
+  imagePublicId: 1,
+});
+
+restaurantSchema.index({
+  image: 1,
+});
+
 const Restaurant =
   mongoose.models.Restaurant ||
-  mongoose.model<IRestaurant>(
-    "Restaurant",
-    restaurantSchema,
-  );
+  mongoose.model<IRestaurant>("Restaurant", restaurantSchema);
 
 export default Restaurant;

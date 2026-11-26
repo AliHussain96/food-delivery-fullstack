@@ -1,13 +1,27 @@
-
 import { Request, Response } from "express";
 import mongoose from "mongoose";
+
 import MenuItem from "../models/MenuItem";
 import Restaurant from "../models/Restaurant";
+
+import type {
+  AuthRequest,
+} from "../middleware/authMiddleware";
+
+import {
+  createWithImage,
+  updateWithImage,
+  deleteWithImage,
+} from "../services/imageCrudService";
+
+import {
+  ImageAttachmentError,
+} from "../services/imageAttachmentService";
 
 // GET all menu items for a restaurant
 export async function getRestaurantMenu(
   req: Request<{ restaurantId: string }>,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const { restaurantId } = req.params;
@@ -17,24 +31,30 @@ export async function getRestaurantMenu(
         success: false,
         message: "Invalid restaurant ID",
       });
+
       return;
     }
 
-    const restaurantExists = await Restaurant.exists({
-      _id: restaurantId,
-    });
+    const restaurantExists =
+      await Restaurant.exists({
+        _id: restaurantId,
+      });
 
     if (!restaurantExists) {
       res.status(404).json({
         success: false,
         message: "Restaurant not found",
       });
+
       return;
     }
 
     const menuItems = await MenuItem.find({
       restaurantId,
-    }).sort({ category: 1, name: 1 });
+    }).sort({
+      category: 1,
+      name: 1,
+    });
 
     res.status(200).json({
       success: true,
@@ -52,28 +72,58 @@ export async function getRestaurantMenu(
 // POST: Create a new menu item
 export async function createMenuItem(
   req: Request<{ restaurantId: string }>,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const { restaurantId } = req.params;
+
+    const userId =
+      (req as AuthRequest).userId;
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+
+      return;
+    }
 
     if (!mongoose.isValidObjectId(restaurantId)) {
       res.status(400).json({
         success: false,
         message: "Invalid restaurant ID",
       });
+
       return;
     }
 
-    const restaurantExists = await Restaurant.exists({
-      _id: restaurantId,
-    });
+    const restaurantExists =
+      await Restaurant.exists({
+        _id: restaurantId,
+      });
 
     if (!restaurantExists) {
       res.status(404).json({
         success: false,
         message: "Restaurant not found",
       });
+
+      return;
+    }
+
+    const body = req.body;
+
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid request body",
+      });
+
       return;
     }
 
@@ -81,20 +131,25 @@ export async function createMenuItem(
       name,
       description,
       price,
-      image,
       category,
       isAvailable,
-    } = req.body;
+    } = body;
 
-    const menuItem = await MenuItem.create({
-      restaurantId,
-      name,
-      description,
-      price,
-      image,
-      category,
-      isAvailable,
-    });
+    const menuItem =
+      await createWithImage(
+        MenuItem,
+        "menu-items",
+        userId,
+        body,
+        {
+          restaurantId,
+          name,
+          description,
+          price,
+          category,
+          isAvailable,
+        },
+      );
 
     res.status(201).json({
       success: true,
@@ -102,13 +157,33 @@ export async function createMenuItem(
       data: menuItem,
     });
   } catch (error) {
-    if (error instanceof mongoose.Error.ValidationError) {
+    if (
+      error instanceof ImageAttachmentError
+    ) {
+      res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+
+      return;
+    }
+
+    if (
+      error instanceof mongoose.Error.ValidationError ||
+      error instanceof mongoose.Error.CastError
+    ) {
       res.status(400).json({
         success: false,
         message: error.message,
       });
+
       return;
     }
+
+    console.error(
+      "Create menu item error:",
+      error,
+    );
 
     res.status(500).json({
       success: false,
@@ -120,16 +195,44 @@ export async function createMenuItem(
 // PATCH: Update a menu item
 export async function updateMenuItem(
   req: Request<{ id: string }>,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const { id } = req.params;
+
+    const userId =
+      (req as AuthRequest).userId;
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+
+      return;
+    }
 
     if (!mongoose.isValidObjectId(id)) {
       res.status(400).json({
         success: false,
         message: "Invalid menu item ID",
       });
+
+      return;
+    }
+
+    const body = req.body;
+
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid request body",
+      });
+
       return;
     }
 
@@ -137,7 +240,6 @@ export async function updateMenuItem(
       "name",
       "description",
       "price",
-      "image",
       "category",
       "isAvailable",
     ];
@@ -145,22 +247,32 @@ export async function updateMenuItem(
     const updates: Record<string, unknown> = {};
 
     for (const field of allowedFields) {
-      if (Object.prototype.hasOwnProperty.call(req.body, field)) {
-        updates[field] = req.body[field];
+      if (
+        Object.prototype.hasOwnProperty.call(
+          body,
+          field,
+        )
+      ) {
+        updates[field] = body[field];
       }
     }
 
-    const menuItem = await MenuItem.findByIdAndUpdate(
-      id,
-      { $set: updates },
-      { new: true, runValidators: true }
-    );
+    const menuItem =
+      await updateWithImage(
+        MenuItem,
+        "menu-items",
+        userId,
+        { _id: id },
+        body,
+        updates,
+      );
 
     if (!menuItem) {
       res.status(404).json({
         success: false,
         message: "Menu item not found",
       });
+
       return;
     }
 
@@ -170,13 +282,33 @@ export async function updateMenuItem(
       data: menuItem,
     });
   } catch (error) {
-    if (error instanceof mongoose.Error.ValidationError) {
+    if (
+      error instanceof ImageAttachmentError
+    ) {
+      res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+
+      return;
+    }
+
+    if (
+      error instanceof mongoose.Error.ValidationError ||
+      error instanceof mongoose.Error.CastError
+    ) {
       res.status(400).json({
         success: false,
         message: error.message,
       });
+
       return;
     }
+
+    console.error(
+      "Update menu item error:",
+      error,
+    );
 
     res.status(500).json({
       success: false,
@@ -188,7 +320,7 @@ export async function updateMenuItem(
 // DELETE: Remove a menu item
 export async function deleteMenuItem(
   req: Request<{ id: string }>,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const { id } = req.params;
@@ -198,16 +330,23 @@ export async function deleteMenuItem(
         success: false,
         message: "Invalid menu item ID",
       });
+
       return;
     }
 
-    const menuItem = await MenuItem.findByIdAndDelete(id);
+    const menuItem =
+      await deleteWithImage(
+        MenuItem,
+        "menu-items",
+        { _id: id },
+      );
 
     if (!menuItem) {
       res.status(404).json({
         success: false,
         message: "Menu item not found",
       });
+
       return;
     }
 
@@ -216,6 +355,11 @@ export async function deleteMenuItem(
       message: "Menu item deleted successfully",
     });
   } catch (error) {
+    console.error(
+      "Delete menu item error:",
+      error,
+    );
+
     res.status(500).json({
       success: false,
       message: "Failed to delete menu item",

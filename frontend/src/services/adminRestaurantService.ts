@@ -1,12 +1,13 @@
-
 import type {
   Restaurant,
-  RestaurantInput,
+  CreateRestaurantInput,
+  UpdateRestaurantInput,
 } from "@/types/management";
 
-const API_URL =
+const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
-  "http://localhost:5000";
+  "http://localhost:5000"
+).replace(/\/+$/, "");
 
 type ApiResult<T> = {
   success: boolean;
@@ -14,32 +15,39 @@ type ApiResult<T> = {
   data?: T;
 };
 
-// Reusable API request function
+// ======================================
+// REUSABLE API REQUEST
+// ======================================
+
 async function request<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    credentials: "include",
-    cache: "no-store",
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
+  const response = await fetch(
+    `${API_URL}${path}`,
+    {
+      ...options,
+      credentials: "include",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     },
-  });
+  );
 
-  const result: ApiResult<T> = await response.json();
+  const result: ApiResult<T> =
+    await response.json();
 
   if (!response.ok || !result.success) {
     throw new Error(
-      result.message || "Request failed"
+      result.message || "Request failed",
     );
   }
 
   if (result.data === undefined) {
     throw new Error(
-      "API response is missing data"
+      "API response is missing data",
     );
   }
 
@@ -48,62 +56,61 @@ async function request<T>(
 
 // ======================================
 // GET ALL RESTAURANTS
-// GET /api/restaurants
 // ======================================
 
-export function getRestaurants(): Promise<Restaurant[]> {
-  return request<Restaurant[]>("/api/restaurants");
+export function getRestaurants():
+  Promise<Restaurant[]> {
+  return request<Restaurant[]>(
+    "/api/restaurants",
+  );
 }
 
 // ======================================
 // CREATE RESTAURANT
-// POST /api/restaurants
 // ======================================
 
 export function createRestaurant(
-  data: RestaurantInput
+  data: CreateRestaurantInput,
 ): Promise<Restaurant> {
   return request<Restaurant>(
     "/api/restaurants",
     {
       method: "POST",
       body: JSON.stringify(data),
-    }
+    },
   );
 }
 
 // ======================================
 // UPDATE RESTAURANT
-// PATCH /api/restaurants/:id
 // ======================================
 
 export function updateRestaurant(
   id: string,
-  data: RestaurantInput
+  data: UpdateRestaurantInput,
 ): Promise<Restaurant> {
   return request<Restaurant>(
     `/api/restaurants/${encodeURIComponent(id)}`,
     {
       method: "PATCH",
       body: JSON.stringify(data),
-    }
+    },
   );
 }
 
 // ======================================
 // DELETE RESTAURANT
-// DELETE /api/restaurants/:id
 // ======================================
 
 export async function deleteRestaurant(
-  id: string
+  id: string,
 ): Promise<void> {
   const response = await fetch(
     `${API_URL}/api/restaurants/${encodeURIComponent(id)}`,
     {
       method: "DELETE",
       credentials: "include",
-    }
+    },
   );
 
   if (!response.ok) {
@@ -113,7 +120,7 @@ export async function deleteRestaurant(
 
     throw new Error(
       result?.message ||
-        "Failed to delete restaurant"
+        "Failed to delete restaurant",
     );
   }
 }

@@ -8,6 +8,10 @@ export interface Restaurant {
   image: string;
   description: string;
 
+  // Step 36: Managed image fields
+  imageId?: string;
+  imagePublicId?: string;
+
   // Step 25: Location fields
   city?: string;
   area?: string;

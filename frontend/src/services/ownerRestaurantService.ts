@@ -1,14 +1,22 @@
+import type {
+  ManagedImageFields,
+  CreateImagePayload,
+  UpdateImagePayload,
+} from "@/types/imagePayload";
+
 const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:5000"
 ).replace(/\/$/, "");
 
-export interface OwnerRestaurant {
+// Restaurant response type
+export interface OwnerRestaurant
+  extends ManagedImageFields {
   _id: string;
   name: string;
   cuisine: string;
   rating: number;
   deliveryTime: string;
-  image: string;
   description: string;
   totalReviews: number;
   ownerId?: string;
@@ -29,24 +37,30 @@ interface RestaurantResponse {
   data?: OwnerRestaurant;
 }
 
-// Update restaurant payload
-export interface UpdateRestaurantPayload {
+// Common restaurant fields
+interface RestaurantFormFields {
   name: string;
   cuisine: string;
   description: string;
-  image: string;
   deliveryTime: string;
   city: string;
   area: string;
   deliveryAreas: string[];
 }
 
+// Update restaurant payload
+export interface UpdateRestaurantPayload
+  extends RestaurantFormFields,
+    UpdateImagePayload {}
+
 // Create restaurant payload
-export type CreateRestaurantPayload = UpdateRestaurantPayload;
+export type CreateRestaurantPayload =
+  RestaurantFormFields &
+  CreateImagePayload;
 
 // Get all owned restaurants
 export async function getMyRestaurants(
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<OwnerRestaurant[]> {
   const response = await fetch(
     `${API_URL}/api/owner/restaurants`,
@@ -55,19 +69,23 @@ export async function getMyRestaurants(
       credentials: "include",
       cache: "no-store",
       signal,
-    }
+    },
   );
 
-  const result: RestaurantsResponse = await response.json();
+  const result: RestaurantsResponse =
+    await response.json();
 
   if (!response.ok || !result.success) {
     throw new Error(
-      result.message || "Unable to fetch your restaurants"
+      result.message ||
+        "Unable to fetch your restaurants",
     );
   }
 
   if (!Array.isArray(result.data)) {
-    throw new Error("Invalid restaurant response");
+    throw new Error(
+      "Invalid restaurant response",
+    );
   }
 
   return result.data;
@@ -75,21 +93,29 @@ export async function getMyRestaurants(
 
 // Get individual restaurant
 export async function getMyRestaurantById(
-  restaurantId: string
+  restaurantId: string,
 ): Promise<OwnerRestaurant> {
   const response = await fetch(
-    `${API_URL}/api/owner/restaurants/${encodeURIComponent(restaurantId)}`,
+    `${API_URL}/api/owner/restaurants/${encodeURIComponent(
+      restaurantId,
+    )}`,
     {
       credentials: "include",
       cache: "no-store",
-    }
+    },
   );
 
-  const result: RestaurantResponse = await response.json();
+  const result: RestaurantResponse =
+    await response.json();
 
-  if (!response.ok || !result.success || !result.data) {
+  if (
+    !response.ok ||
+    !result.success ||
+    !result.data
+  ) {
     throw new Error(
-      result.message || "Unable to fetch restaurant"
+      result.message ||
+        "Unable to fetch restaurant",
     );
   }
 
@@ -99,10 +125,12 @@ export async function getMyRestaurantById(
 // Update restaurant
 export async function updateMyRestaurant(
   restaurantId: string,
-  payload: UpdateRestaurantPayload
+  payload: UpdateRestaurantPayload,
 ): Promise<OwnerRestaurant> {
   const response = await fetch(
-    `${API_URL}/api/owner/restaurants/${encodeURIComponent(restaurantId)}`,
+    `${API_URL}/api/owner/restaurants/${encodeURIComponent(
+      restaurantId,
+    )}`,
     {
       method: "PATCH",
       credentials: "include",
@@ -110,14 +138,20 @@ export async function updateMyRestaurant(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
-    }
+    },
   );
 
-  const result: RestaurantResponse = await response.json();
+  const result: RestaurantResponse =
+    await response.json();
 
-  if (!response.ok || !result.success || !result.data) {
+  if (
+    !response.ok ||
+    !result.success ||
+    !result.data
+  ) {
     throw new Error(
-      result.message || "Unable to update restaurant"
+      result.message ||
+        "Unable to update restaurant",
     );
   }
 
@@ -126,7 +160,7 @@ export async function updateMyRestaurant(
 
 // Create a new restaurant
 export async function createOwnerRestaurant(
-  payload: CreateRestaurantPayload
+  payload: CreateRestaurantPayload,
 ): Promise<OwnerRestaurant> {
   const response = await fetch(
     `${API_URL}/api/owner/restaurants`,
@@ -137,14 +171,20 @@ export async function createOwnerRestaurant(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
-    }
+    },
   );
 
-  const result: RestaurantResponse = await response.json();
+  const result: RestaurantResponse =
+    await response.json();
 
-  if (!response.ok || !result.success || !result.data) {
+  if (
+    !response.ok ||
+    !result.success ||
+    !result.data
+  ) {
     throw new Error(
-      result.message || "Unable to create restaurant"
+      result.message ||
+        "Unable to create restaurant",
     );
   }
 
