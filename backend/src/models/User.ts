@@ -69,6 +69,12 @@ userSchema.methods.comparePassword = async function (
   return bcrypt.compare(password, this.password);
 };
 
+// NEW INDEX — Add here
+userSchema.index({
+  role: 1,
+  name: 1,
+});
+
 const User =
   (mongoose.models.User as mongoose.Model<IUser> | undefined) ??
   mongoose.model<IUser>("User", userSchema);

@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -7,6 +6,8 @@ import {
   useEffect,
   useState,
   useCallback,
+  useRef,
+  useMemo,
   type ReactNode,
 } from "react";
 
@@ -22,60 +23,145 @@ interface AuthContextType {
   clearUser: () => void;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(
-  undefined
-);
+const AuthContext =
+  createContext<AuthContextType | undefined>(
+    undefined,
+  );
 
 export function AuthProvider({
   children,
 }: {
   children: ReactNode;
 }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [user, setUser] =
+    useState<AuthUser | null>(null);
 
-  const refreshUser = useCallback(async () => {
-  console.log("Authentication started");
+  const [authLoading, setAuthLoading] =
+    useState(true);
 
-  try {
-    console.log("Calling getCurrentUser API");
+  // Track authentication request versions.
+  const requestTracker = useRef({
+    version: 0,
+  });
 
-    const currentUser = await getCurrentUser();
+  // ====================================
+  // FETCH AUTHENTICATED USER
+  // ====================================
 
-    console.log("Authentication response received", {
-      isLoggedIn: Boolean(currentUser),
-      role: currentUser?.role,
-    });
+  const fetchAuthenticatedUser = useCallback(
+    async (): Promise<void> => {
+      const tracker = requestTracker.current;
+      const version = ++tracker.version;
 
-    setUser(currentUser ?? null);
-  } catch (error) {
-    console.error("Authentication error:", error);
+      try {
+        const currentUser =
+          await getCurrentUser();
 
-    setUser(null);
-  } finally {
-    console.log("Authentication completed");
+        if (version !== tracker.version) {
+          return;
+        }
 
-    setAuthLoading(false);
-  }
-}, []);
+        setUser(currentUser ?? null);
+      } catch {
+        if (version === tracker.version) {
+          setUser(null);
+        }
+      } finally {
+        if (version === tracker.version) {
+          setAuthLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
+  // ====================================
+  // INITIAL AUTHENTICATION CHECK
+  // ====================================
 
   useEffect(() => {
-    void refreshUser();
-  }, [refreshUser]);
+  const tracker = requestTracker.current;
+  const version = ++tracker.version;
 
-  const clearUser = () => {
-    setUser(null);
+  let active = true;
+
+  getCurrentUser()
+    .then((currentUser) => {
+      if (
+        active &&
+        version === tracker.version
+      ) {
+        setUser(currentUser ?? null);
+      }
+    })
+    .catch(() => {
+      if (
+        active &&
+        version === tracker.version
+      ) {
+        setUser(null);
+      }
+    })
+    .finally(() => {
+      if (
+        active &&
+        version === tracker.version
+      ) {
+        setAuthLoading(false);
+      }
+    });
+
+  return () => {
+    active = false;
+    tracker.version++;
   };
+}, []);
+
+  // ====================================
+  // MANUAL AUTHENTICATION REFRESH
+  // ====================================
+
+  const refreshUser = useCallback(
+    async (): Promise<void> => {
+      setAuthLoading(true);
+
+      await fetchAuthenticatedUser();
+    },
+    [fetchAuthenticatedUser],
+  );
+
+  // ====================================
+  // CLEAR AUTHENTICATED USER
+  // ====================================
+
+  const clearUser = useCallback(() => {
+    requestTracker.current.version++;
+
+    setUser(null);
+    setAuthLoading(false);
+  }, []);
+
+  // ====================================
+  // MEMOIZED CONTEXT VALUE
+  // ====================================
+
+  const contextValue = useMemo(
+    () => ({
+      user,
+      authLoading,
+      refreshUser,
+      clearUser,
+    }),
+    [
+      user,
+      authLoading,
+      refreshUser,
+      clearUser,
+    ],
+  );
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        authLoading,
-        refreshUser,
-        clearUser,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );
@@ -85,7 +171,9 @@ export function useAuth() {
   const context = useContext(AuthContext);
 
   if (!context) {
-    throw new Error("useAuth must be used inside AuthProvider");
+    throw new Error(
+      "useAuth must be used inside AuthProvider",
+    );
   }
 
   return context;

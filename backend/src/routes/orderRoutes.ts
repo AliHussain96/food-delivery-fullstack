@@ -1,40 +1,86 @@
-
 import { Router } from "express";
 
 import {
   createOrder,
   getOrders,
   getOrderById,
+  cancelOrder,
 } from "../controllers/orderController";
 
-import { protect } from "../middleware/authMiddleware";
-import { requireTrustedOrigin } from "../middleware/requireTrustedOrigin";
-import { cancelOrder } from "../controllers/orderController";
-import { previewOrderPrice } from "../controllers/pricingController";
+import {
+  previewOrderPrice,
+} from "../controllers/pricingController";
+
+import {
+  protect,
+  customerOnly,
+} from "../middleware/authMiddleware";
+
+import {
+  requireTrustedOrigin,
+} from "../middleware/requireTrustedOrigin";
+
+import {
+  validateRequest,
+} from "../middleware/validateRequest";
+
+import {
+  idParamsSchema,
+} from "../validators/paramSchemas";
+
+import {
+  createOrderSchema,
+  previewOrderPriceSchema,
+} from "../validators/orderSchemas";
 
 const router = Router();
 
-// Place an order
+// Global customer authorization
+router.use(protect, customerOnly);
+
+// Preview order price
+router.post(
+  "/preview",
+  requireTrustedOrigin,
+  validateRequest({
+    body: previewOrderPriceSchema,
+  }),
+  previewOrderPrice,
+);
+
+// Create order
 router.post(
   "/",
-  protect,
   requireTrustedOrigin,
-  createOrder
+  validateRequest({
+    body: createOrderSchema,
+  }),
+  createOrder,
 );
 
-router.patch(
+// Get customer orders
+router.get(
+  "/",
+  getOrders,
+);
+
+// Get individual order
+router.get<{ id: string }>(
+  "/:id",
+  validateRequest({
+    params: idParamsSchema,
+  }),
+  getOrderById,
+);
+
+// Cancel order
+router.patch<{ id: string }>(
   "/:id/cancel",
-  protect,
   requireTrustedOrigin,
-  cancelOrder
+  validateRequest({
+    params: idParamsSchema,
+  }),
+  cancelOrder,
 );
-
-// Get authenticated user's orders
-router.get("/", protect, getOrders);
-
-// Get a specific order owned by the authenticated user
-router.get("/:id", protect, getOrderById);
-
-router.post("/preview", protect, requireTrustedOrigin, previewOrderPrice);
 
 export default router;

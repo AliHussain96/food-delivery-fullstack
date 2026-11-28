@@ -1,4 +1,3 @@
-
 import { Router } from "express";
 
 import {
@@ -8,40 +7,98 @@ import {
   deleteReview,
 } from "../controllers/reviewController";
 
-import { protect } from "../middleware/authMiddleware";
+import {
+  protect,
+} from "../middleware/authMiddleware";
 
-// Use the same trusted-origin middleware already
-// used for order cancellation and other mutations.
-import { requireTrustedOrigin } from "../middleware/requireTrustedOrigin";
+import {
+  requireTrustedOrigin,
+} from "../middleware/requireTrustedOrigin";
+
+import {
+  validateRequest,
+} from "../middleware/validateRequest";
+
+import {
+  restaurantIdParamsSchema,
+} from "../validators/paramSchemas";
+
+import {
+  createReviewSchema,
+  updateReviewSchema,
+  reviewIdParamsSchema,
+} from "../validators/reviewSchemas";
 
 const router = Router();
 
-// Public route
+// ======================================
+// PUBLIC RESTAURANT REVIEWS
+// ======================================
+
 router.get(
   "/restaurant/:restaurantId",
-  getRestaurantReviews
+
+  validateRequest({
+    params: restaurantIdParamsSchema,
+  }),
+
+  getRestaurantReviews,
 );
 
-// Protected routes
+// ======================================
+// CREATE REVIEW
+// ======================================
+
 router.post(
   "/",
+
   protect,
+
   requireTrustedOrigin,
-  createReview
+
+  validateRequest({
+    body: createReviewSchema,
+  }),
+
+  createReview,
 );
+
+// ======================================
+// UPDATE REVIEW
+// ======================================
 
 router.patch(
   "/:reviewId",
+
   protect,
+
   requireTrustedOrigin,
-  updateReview
+
+  validateRequest({
+    params: reviewIdParamsSchema,
+
+    body: updateReviewSchema,
+  }),
+
+  updateReview,
 );
+
+// ======================================
+// DELETE REVIEW
+// ======================================
 
 router.delete(
   "/:reviewId",
+
   protect,
+
   requireTrustedOrigin,
-  deleteReview
+
+  validateRequest({
+    params: reviewIdParamsSchema,
+  }),
+
+  deleteReview,
 );
 
 export default router;

@@ -110,6 +110,12 @@ function formatDate(date: string) {
 }
 
 export default function DeliveryDashboardHome() {
+  const { user, authLoading } = useAuth();
+  
+  return <DeliveryDashboardHomeContent key={JSON.stringify([user?._id, user?.role, authLoading])} />;
+}
+
+function DeliveryDashboardHomeContent() {
   // Authentication
   const { user, authLoading } = useAuth();
 
@@ -122,7 +128,7 @@ export default function DeliveryDashboardHome() {
   const [orders, setOrders] =
     useState<DeliveryOrder[]>([]);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(authLoading || user?.role === "delivery_partner");
 
   const [refreshing, setRefreshing] =
     useState(false);
@@ -233,42 +239,26 @@ export default function DeliveryDashboardHome() {
     [userId]
   );
 
-  // Initial loading
   useEffect(() => {
-    if (authLoading) return;
-
+    if (authLoading || !userId || user?.role !== "delivery_partner") return;
     activeUserRef.current = userId;
-
-    setOrders([]);
-    setPaymentCollected({});
-    setLastUpdated(null);
-    setError("");
-    setSuccess("");
-    setUpdatingId(null);
-
-    mutationRef.current = false;
-
-    if (
-      userId &&
-      user?.role === "delivery_partner"
-    ) {
-      void loadOrders(true);
-    } else {
-      setLoading(false);
-    }
-
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const current = () => !controller.signal.aborted && requestRef.current === controller;
+    getDeliveryOrders(controller.signal).then(data => {
+      if (!current()) return;
+      setOrders(data); setLastUpdated(new Date());
+    }).catch(err => {
+      if (current()) setError(err instanceof Error ? err.message : "Unable to load data");
+    }).finally(() => {
+      if (current()) { setLoading(false); requestRef.current = null; }
+    });
     return () => {
       activeUserRef.current = undefined;
-
       requestRef.current?.abort();
       requestRef.current = null;
     };
-  }, [
-    authLoading,
-    userId,
-    user?.role,
-    loadOrders,
-  ]);
+  }, [authLoading, userId, user?.role]);
 
   // Socket.IO real-time updates
   useEffect(() => {

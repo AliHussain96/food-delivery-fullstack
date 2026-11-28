@@ -1,9 +1,25 @@
-
 import { Router } from "express";
 
-import { protect } from "../middleware/authMiddleware";
-import { requireAdmin } from "../middleware/adminMiddleware";
-import { requireTrustedOrigin } from "../middleware/requireTrustedOrigin";
+import {
+  protect,
+  adminOnly,
+} from "../middleware/authMiddleware";
+
+import {
+  requireTrustedOrigin,
+} from "../middleware/requireTrustedOrigin";
+
+import {
+  validateRequest,
+} from "../middleware/validateRequest";
+
+import {
+  idParamsSchema,
+} from "../validators/paramSchemas";
+
+import {
+  updateAdminOrderStatusSchema,
+} from "../validators/orderSchemas";
 
 import {
   getAdminOrders,
@@ -12,14 +28,41 @@ import {
 
 const router = Router();
 
-// All routes below require an authenticated admin
-router.use(protect, requireAdmin);
+// ======================================
+// GLOBAL ADMIN PROTECTION
+// ======================================
 
-router.get("/orders", getAdminOrders);
-
-router.patch(
-  "/orders/:id/status",
-  requireTrustedOrigin,
-  updateOrderStatus
+router.use(
+  protect,
+  adminOnly,
 );
+
+// ======================================
+// GET ALL ORDERS
+// ======================================
+
+router.get(
+  "/orders",
+
+  getAdminOrders,
+);
+
+// ======================================
+// UPDATE ORDER STATUS
+// ======================================
+
+router.patch<{ id: string }>(
+  "/orders/:id/status",
+
+  requireTrustedOrigin,
+
+  validateRequest({
+    params: idParamsSchema,
+
+    body: updateAdminOrderStatusSchema,
+  }),
+
+  updateOrderStatus,
+);
+
 export default router;

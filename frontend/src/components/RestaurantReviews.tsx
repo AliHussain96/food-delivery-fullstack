@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -22,7 +21,12 @@ interface RestaurantReviewsProps {
   restaurantId: string;
 }
 
-export default function RestaurantReviews({
+export default function RestaurantReviews(props: RestaurantReviewsProps) {
+  const { user, authLoading } = useAuth();
+  return <RestaurantReviewsContent key={JSON.stringify([props.restaurantId, user?._id, authLoading])} {...props} />;
+}
+
+function RestaurantReviewsContent({
   restaurantId,
 }: RestaurantReviewsProps) {
   const { user, authLoading } = useAuth();
@@ -62,8 +66,16 @@ export default function RestaurantReviews({
   }, [restaurantId]);
 
   useEffect(() => {
-    void loadReviews();
-  }, [loadReviews]);
+    let active = true;
+    getRestaurantReviews(restaurantId).then(data => {
+      if (active) setReviewData(data);
+    }).catch(err => {
+      if (active) setError(err instanceof Error ? err.message : "Unable to load reviews");
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [restaurantId]);
 
   const currentUserReview =
     reviewData?.reviews.find((review) => {

@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  Suspense,
-  use,
-  useEffect,
-  useState,
-  type FormEvent,
-} from "react";
+import { Suspense, use, useEffect, useState, type FormEvent } from "react";
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -32,6 +26,8 @@ import {
   type CreateMenuItemPayload,
   type UpdateMenuItemPayload,
 } from "@/services/ownerMenuService";
+
+import OptimizedImage from "@/components/OptimizedImage";
 
 // ======================================
 // MENU ITEM FORM TYPE
@@ -91,94 +87,68 @@ export default function ManageRestaurantPage({
 // RESOLVE RESTAURANT ID
 // ======================================
 
-function ManageRestaurantContent({
-  params,
-}: ManageRestaurantPageProps) {
+function ManageRestaurantContent({ params }: ManageRestaurantPageProps) {
   const { restaurantId } = use(params);
 
-  return (
-    <OwnerMenuManagement
-      key={restaurantId}
-      restaurantId={restaurantId}
-    />
-  );
+  return <OwnerMenuManagement key={restaurantId} restaurantId={restaurantId} />;
 }
 
 // ======================================
 // OWNER MENU MANAGEMENT
 // ======================================
 
-function OwnerMenuManagement({
-  restaurantId,
-}: {
-  restaurantId: string;
-}) {
+function OwnerMenuManagement({ restaurantId }: { restaurantId: string }) {
   const router = useRouter();
 
   const { user, authLoading } = useAuth();
 
-  const isOwner =
-    user?.role === "restaurant_owner";
+  const isOwner = user?.role === "restaurant_owner";
 
   // ======================================
   // MENU STATE
   // ======================================
 
-  const [items, setItems] =
-    useState<OwnerMenuItem[]>([]);
+  const [items, setItems] = useState<OwnerMenuItem[]>([]);
 
-  const [form, setForm] =
-    useState<MenuItemFormFields>({
-      ...emptyForm,
-    });
+  const [form, setForm] = useState<MenuItemFormFields>({
+    ...emptyForm,
+  });
 
-  const [editingId, setEditingId] =
-    useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   // ======================================
   // IMAGE STATE
   // ======================================
 
-  const [originalImage, setOriginalImage] =
-    useState<ImageValue>({
-      ...emptyImage,
-    });
+  const [originalImage, setOriginalImage] = useState<ImageValue>({
+    ...emptyImage,
+  });
 
-  const [imageValue, setImageValue] =
-    useState<ImageValue>({
-      ...emptyImage,
-    });
+  const [imageValue, setImageValue] = useState<ImageValue>({
+    ...emptyImage,
+  });
 
-  const [imageBusy, setImageBusy] =
-    useState(false);
+  const [imageBusy, setImageBusy] = useState(false);
 
-  const [uploaderVersion, setUploaderVersion] =
-    useState(0);
+  const [uploaderVersion, setUploaderVersion] = useState(0);
 
   // ======================================
   // PAGE STATUS
   // ======================================
 
-  const [loading, setLoading] =
-    useState(true);
+  const [loading, setLoading] = useState(true);
 
-  const [menuLoaded, setMenuLoaded] =
-    useState(false);
+  const [menuLoaded, setMenuLoaded] = useState(false);
 
-  const [saving, setSaving] =
-    useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const [busyItemId, setBusyItemId] =
-    useState<string | null>(null);
+  const [busyItemId, setBusyItemId] = useState<string | null>(null);
 
-  const [error, setError] =
-    useState("");
+  const [error, setError] = useState("");
 
-  const [success, setSuccess] =
-    useState("");
+  const [success, setSuccess] = useState("");
 
-  const actionBusy =
-    saving || busyItemId !== null;
+  const actionBusy = saving || busyItemId !== null;
 
   // ======================================
   // PROTECT OWNER ROUTE
@@ -192,12 +162,7 @@ function OwnerMenuManagement({
     } else if (!isOwner) {
       router.replace("/");
     }
-  }, [
-    authLoading,
-    user,
-    isOwner,
-    router,
-  ]);
+  }, [authLoading, user, isOwner, router]);
 
   // ======================================
   // LOAD RESTAURANT MENU
@@ -215,8 +180,7 @@ function OwnerMenuManagement({
         setError("");
         setSuccess("");
 
-        const data =
-          await getOwnerMenu(restaurantId);
+        const data = await getOwnerMenu(restaurantId);
 
         if (!active) return;
 
@@ -224,11 +188,7 @@ function OwnerMenuManagement({
         setMenuLoaded(true);
       } catch (err) {
         if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load menu",
-          );
+          setError(err instanceof Error ? err.message : "Failed to load menu");
         }
       } finally {
         if (active) {
@@ -242,19 +202,13 @@ function OwnerMenuManagement({
     return () => {
       active = false;
     };
-  }, [
-    authLoading,
-    isOwner,
-    restaurantId,
-  ]);
+  }, [authLoading, isOwner, restaurantId]);
 
   // ======================================
   // UPDATE FORM FIELD
   // ======================================
 
-  function updateField<
-    K extends keyof MenuItemFormFields,
-  >(
+  function updateField<K extends keyof MenuItemFormFields>(
     field: K,
     value: MenuItemFormFields[K],
   ) {
@@ -270,9 +224,7 @@ function OwnerMenuManagement({
   // HANDLE IMAGE CHANGE
   // ======================================
 
-  function handleImageChange(
-    value: ImageValue,
-  ) {
+  function handleImageChange(value: ImageValue) {
     setImageValue(value);
     setSuccess("");
   }
@@ -299,27 +251,17 @@ function OwnerMenuManagement({
     setImageBusy(false);
 
     // Reset internal uploader state
-    setUploaderVersion(
-      (current) => current + 1,
-    );
+    setUploaderVersion((current) => current + 1);
   }
 
   // ======================================
   // CREATE OR UPDATE MENU ITEM
   // ======================================
 
-  async function handleSubmit(
-    event: FormEvent<HTMLFormElement>,
-  ) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (
-      actionBusy ||
-      imageBusy ||
-      loading ||
-      !menuLoaded ||
-      !isOwner
-    ) {
+    if (actionBusy || imageBusy || loading || !menuLoaded || !isOwner) {
       return;
     }
 
@@ -328,9 +270,7 @@ function OwnerMenuManagement({
 
     // Validate required image
     if (!imageValue.url.trim()) {
-      setError(
-        "Please upload a food image or provide an image URL.",
-      );
+      setError("Please upload a food image or provide an image URL.");
 
       return;
     }
@@ -345,26 +285,15 @@ function OwnerMenuManagement({
     };
 
     // Validate required fields
-    if (
-      !menuFields.name ||
-      !menuFields.description ||
-      !menuFields.category
-    ) {
-      setError(
-        "Please complete all required fields.",
-      );
+    if (!menuFields.name || !menuFields.description || !menuFields.category) {
+      setError("Please complete all required fields.");
 
       return;
     }
 
     // Validate price
-    if (
-      !Number.isFinite(menuFields.price) ||
-      menuFields.price < 0
-    ) {
-      setError(
-        "Please enter a valid item price.",
-      );
+    if (!Number.isFinite(menuFields.price) || menuFields.price < 0) {
+      setError("Please enter a valid item price.");
 
       return;
     }
@@ -380,31 +309,23 @@ function OwnerMenuManagement({
         const payload: UpdateMenuItemPayload = {
           ...menuFields,
 
-          ...buildUpdateImagePayload(
-            imageValue,
-            originalImage,
-          ),
+          ...buildUpdateImagePayload(imageValue, originalImage),
         };
 
-        const updatedItem =
-          await updateOwnerMenuItem(
-            restaurantId,
-            editingId,
-            payload,
-          );
+        const updatedItem = await updateOwnerMenuItem(
+          restaurantId,
+          editingId,
+          payload,
+        );
 
         // Update local menu state
         setItems((current) =>
           current.map((item) =>
-            item._id === updatedItem._id
-              ? updatedItem
-              : item,
+            item._id === updatedItem._id ? updatedItem : item,
           ),
         );
 
-        setSuccess(
-          "Menu item updated successfully!",
-        );
+        setSuccess("Menu item updated successfully!");
       } else {
         // ==================================
         // CREATE NEW ITEM
@@ -413,35 +334,20 @@ function OwnerMenuManagement({
         const payload: CreateMenuItemPayload = {
           ...menuFields,
 
-          ...buildCreateImagePayload(
-            imageValue,
-          ),
+          ...buildCreateImagePayload(imageValue),
         };
 
-        const createdItem =
-          await createOwnerMenuItem(
-            restaurantId,
-            payload,
-          );
+        const createdItem = await createOwnerMenuItem(restaurantId, payload);
 
         // Add new item to local menu
-        setItems((current) => [
-          ...current,
-          createdItem,
-        ]);
+        setItems((current) => [...current, createdItem]);
 
-        setSuccess(
-          "Menu item created successfully!",
-        );
+        setSuccess("Menu item created successfully!");
       }
 
       resetForm();
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to save item",
-      );
+      setError(err instanceof Error ? err.message : "Unable to save item");
     } finally {
       setSaving(false);
     }
@@ -451,14 +357,8 @@ function OwnerMenuManagement({
   // START EDITING MENU ITEM
   // ======================================
 
-  function startEditing(
-    item: OwnerMenuItem,
-  ) {
-    if (
-      actionBusy ||
-      imageBusy ||
-      !menuLoaded
-    ) {
+  function startEditing(item: OwnerMenuItem) {
+    if (actionBusy || imageBusy || !menuLoaded) {
       return;
     }
 
@@ -476,8 +376,7 @@ function OwnerMenuManagement({
     });
 
     // Convert saved image metadata
-    const existingImage =
-      toImageValue(item);
+    const existingImage = toImageValue(item);
 
     setOriginalImage(existingImage);
     setImageValue(existingImage);
@@ -485,9 +384,7 @@ function OwnerMenuManagement({
     setImageBusy(false);
 
     // Reset uploader when switching items
-    setUploaderVersion(
-      (current) => current + 1,
-    );
+    setUploaderVersion((current) => current + 1);
 
     window.scrollTo({
       top: 0,
@@ -514,23 +411,12 @@ function OwnerMenuManagement({
   // DELETE MENU ITEM
   // ======================================
 
-  async function handleDelete(
-    itemId: string,
-  ) {
-    if (
-      actionBusy ||
-      imageBusy ||
-      !isOwner ||
-      !menuLoaded
-    ) {
+  async function handleDelete(itemId: string) {
+    if (actionBusy || imageBusy || !isOwner || !menuLoaded) {
       return;
     }
 
-    if (
-      !window.confirm(
-        "Delete this menu item?",
-      )
-    ) {
+    if (!window.confirm("Delete this menu item?")) {
       return;
     }
 
@@ -539,16 +425,9 @@ function OwnerMenuManagement({
       setError("");
       setSuccess("");
 
-      await deleteOwnerMenuItem(
-        restaurantId,
-        itemId,
-      );
+      await deleteOwnerMenuItem(restaurantId, itemId);
 
-      setItems((current) =>
-        current.filter(
-          (item) => item._id !== itemId,
-        ),
-      );
+      setItems((current) => current.filter((item) => item._id !== itemId));
 
       // Reset form if deleted item
       // is currently being edited
@@ -556,15 +435,9 @@ function OwnerMenuManagement({
         resetForm();
       }
 
-      setSuccess(
-        "Menu item deleted successfully!",
-      );
+      setSuccess("Menu item deleted successfully!");
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Delete failed",
-      );
+      setError(err instanceof Error ? err.message : "Delete failed");
     } finally {
       setBusyItemId(null);
     }
@@ -574,15 +447,8 @@ function OwnerMenuManagement({
   // TOGGLE MENU ITEM AVAILABILITY
   // ======================================
 
-  async function toggleAvailability(
-    item: OwnerMenuItem,
-  ) {
-    if (
-      actionBusy ||
-      imageBusy ||
-      !isOwner ||
-      !menuLoaded
-    ) {
+  async function toggleAvailability(item: OwnerMenuItem) {
+    if (actionBusy || imageBusy || !isOwner || !menuLoaded) {
       return;
     }
 
@@ -592,20 +458,13 @@ function OwnerMenuManagement({
       setSuccess("");
 
       // Send only availability field
-      const updated =
-        await updateOwnerMenuItem(
-          restaurantId,
-          item._id,
-          {
-            isAvailable: !item.isAvailable,
-          },
-        );
+      const updated = await updateOwnerMenuItem(restaurantId, item._id, {
+        isAvailable: !item.isAvailable,
+      });
 
       setItems((current) =>
         current.map((existing) =>
-          existing._id === updated._id
-            ? updated
-            : existing,
+          existing._id === updated._id ? updated : existing,
         ),
       );
 
@@ -617,14 +476,10 @@ function OwnerMenuManagement({
         }));
       }
 
-      setSuccess(
-        "Item availability updated successfully!",
-      );
+      setSuccess("Item availability updated successfully!");
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to update availability",
+        err instanceof Error ? err.message : "Unable to update availability",
       );
     } finally {
       setBusyItemId(null);
@@ -651,13 +506,9 @@ function OwnerMenuManagement({
     return (
       <main className="flex min-h-screen items-center justify-center bg-gray-50">
         <div className="text-center">
-
           <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-orange-500 border-t-transparent" />
 
-          <p className="text-gray-600">
-            Loading restaurant menu...
-          </p>
-
+          <p className="text-gray-600">Loading restaurant menu...</p>
         </div>
       </main>
     );
@@ -671,7 +522,6 @@ function OwnerMenuManagement({
     return (
       <main className="min-h-screen bg-gray-50 px-4 py-8">
         <div className="mx-auto max-w-6xl">
-
           <Link
             href="/owner/dashboard"
             className="text-sm font-medium text-orange-600"
@@ -685,7 +535,6 @@ function OwnerMenuManagement({
           >
             {error || "Unable to load menu."}
           </div>
-
         </div>
       </main>
     );
@@ -698,7 +547,6 @@ function OwnerMenuManagement({
   return (
     <main className="min-h-screen bg-gray-50 px-4 py-8">
       <div className="mx-auto max-w-6xl">
-
         {/* Back Button */}
 
         <Link
@@ -722,8 +570,7 @@ function OwnerMenuManagement({
         </Link>
 
         <p className="mt-2 text-gray-600">
-          Add, edit, and manage restaurant
-          menu items.
+          Add, edit, and manage restaurant menu items.
         </p>
 
         {/* Error Message */}
@@ -753,18 +600,14 @@ function OwnerMenuManagement({
         ====================================== */}
 
         <section className="mt-8 rounded-xl bg-white p-6 shadow-sm">
-
           <h2 className="text-xl font-semibold text-gray-900">
-            {editingId
-              ? "Edit Menu Item"
-              : "Add Menu Item"}
+            {editingId ? "Edit Menu Item" : "Add Menu Item"}
           </h2>
 
           <form
             onSubmit={handleSubmit}
             className="mt-5 grid gap-4 md:grid-cols-2"
           >
-
             {/* Menu Information */}
 
             {(
@@ -777,9 +620,7 @@ function OwnerMenuManagement({
               <label
                 key={field}
                 className={`block text-sm font-medium text-gray-700 ${
-                  field === "description"
-                    ? "md:col-span-2"
-                    : ""
+                  field === "description" ? "md:col-span-2" : ""
                 }`}
               >
                 {label}
@@ -788,12 +629,7 @@ function OwnerMenuManagement({
                   required
                   disabled={actionBusy}
                   value={form[field]}
-                  onChange={(event) =>
-                    updateField(
-                      field,
-                      event.target.value,
-                    )
-                  }
+                  onChange={(event) => updateField(field, event.target.value)}
                   className="mt-1 w-full rounded-lg border border-gray-300 bg-white p-3 text-gray-900 disabled:opacity-50"
                 />
               </label>
@@ -803,23 +639,15 @@ function OwnerMenuManagement({
 
             <label className="block text-sm font-medium text-gray-700">
               Price (₹)
-
               <input
                 required
                 type="number"
                 min="0"
                 step="0.01"
                 disabled={actionBusy}
-                value={
-                  Number.isNaN(form.price)
-                    ? ""
-                    : form.price
-                }
+                value={Number.isNaN(form.price) ? "" : form.price}
                 onChange={(event) =>
-                  updateField(
-                    "price",
-                    event.target.valueAsNumber,
-                  )
+                  updateField("price", event.target.valueAsNumber)
                 }
                 className="mt-1 w-full rounded-lg border border-gray-300 bg-white p-3 text-gray-900 disabled:opacity-50"
               />
@@ -828,22 +656,16 @@ function OwnerMenuManagement({
             {/* Availability */}
 
             <label className="flex items-center gap-3 text-sm text-gray-700">
-
               <input
                 type="checkbox"
                 disabled={actionBusy}
                 checked={form.isAvailable}
                 onChange={(event) =>
-                  updateField(
-                    "isAvailable",
-                    event.target.checked,
-                  )
+                  updateField("isAvailable", event.target.checked)
                 }
                 className="h-4 w-4 accent-orange-500"
               />
-
               Available for ordering
-
             </label>
 
             {/* ======================================
@@ -851,14 +673,12 @@ function OwnerMenuManagement({
             ====================================== */}
 
             <section className="space-y-4 border-t border-gray-100 pt-5 md:col-span-2">
-
               <h3 className="text-lg font-semibold text-gray-900">
                 Food Item Image
               </h3>
 
               <p className="text-sm text-gray-500">
-                Upload a food image or provide
-                an external image URL.
+                Upload a food image or provide an external image URL.
               </p>
 
               <ImageUploader
@@ -873,12 +693,10 @@ function OwnerMenuManagement({
 
               {imageBusy && (
                 <p className="rounded-lg bg-orange-50 p-3 text-sm text-orange-700">
-                  Please complete or cancel
-                  the pending image selection
-                  before continuing.
+                  Please complete or cancel the pending image selection before
+                  continuing.
                 </p>
               )}
-
             </section>
 
             {/* ======================================
@@ -886,14 +704,9 @@ function OwnerMenuManagement({
             ====================================== */}
 
             <div className="flex flex-wrap gap-3 border-t border-gray-100 pt-5 md:col-span-2">
-
               <button
                 type="submit"
-                disabled={
-                  actionBusy ||
-                  imageBusy ||
-                  !imageValue.url.trim()
-                }
+                disabled={actionBusy || imageBusy || !imageValue.url.trim()}
                 className="rounded-lg bg-orange-500 px-5 py-3 font-semibold text-white hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving
@@ -908,18 +721,14 @@ function OwnerMenuManagement({
               {editingId && (
                 <button
                   type="button"
-                  disabled={
-                    actionBusy || imageBusy
-                  }
+                  disabled={actionBusy || imageBusy}
                   onClick={cancelEditing}
                   className="rounded-lg border border-gray-300 px-5 py-3 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                 >
                   Cancel
                 </button>
               )}
-
             </div>
-
           </form>
         </section>
 
@@ -928,7 +737,6 @@ function OwnerMenuManagement({
         ====================================== */}
 
         <section className="mt-8">
-
           <h2 className="text-xl font-semibold text-gray-900">
             Restaurant Menu ({items.length})
           </h2>
@@ -937,48 +745,41 @@ function OwnerMenuManagement({
 
           {items.length === 0 ? (
             <div className="mt-5 rounded-xl bg-white p-8 text-center shadow-sm">
-
               <p className="font-medium text-gray-700">
                 No menu items available.
               </p>
 
               <p className="mt-2 text-sm text-gray-500">
-                Add your first food item
-                using the form above.
+                Add your first food item using the form above.
               </p>
-
             </div>
           ) : (
             <div className="mt-5 grid gap-4 md:grid-cols-2">
-
               {items.map((item) => (
                 <article
                   key={item._id}
                   className="rounded-xl bg-white p-5 shadow-sm"
                 >
-
                   <div className="flex gap-4">
-
                     {/* Food Image */}
 
-                    <img
-                      src={item.image}
-                      alt={item.name}
-                      loading="lazy"
-                      className="h-24 w-24 rounded-lg object-cover"
-                    />
+                    <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg">
+                      <OptimizedImage
+                        src={item.image ?? ""}
+                        alt={item.name}
+                        sizes="96px"
+                        className="object-cover"
+                      />
+                    </div>
 
                     {/* Food Information */}
 
                     <div className="flex-1">
-
                       <h3 className="font-semibold text-gray-900">
                         {item.name}
                       </h3>
 
-                      <p className="text-sm text-gray-500">
-                        {item.category}
-                      </p>
+                      <p className="text-sm text-gray-500">{item.category}</p>
 
                       <p className="mt-2 font-bold text-orange-600">
                         ₹{item.price.toFixed(2)}
@@ -986,34 +787,23 @@ function OwnerMenuManagement({
 
                       <p
                         className={`mt-1 text-sm font-medium ${
-                          item.isAvailable
-                            ? "text-green-600"
-                            : "text-red-600"
+                          item.isAvailable ? "text-green-600" : "text-red-600"
                         }`}
                       >
-                        {item.isAvailable
-                          ? "Available"
-                          : "Unavailable"}
+                        {item.isAvailable ? "Available" : "Unavailable"}
                       </p>
-
                     </div>
-
                   </div>
 
                   {/* Item Actions */}
 
                   <div className="mt-4 flex flex-wrap gap-3">
-
                     {/* Edit */}
 
                     <button
                       type="button"
-                      disabled={
-                        actionBusy || imageBusy
-                      }
-                      onClick={() =>
-                        startEditing(item)
-                      }
+                      disabled={actionBusy || imageBusy}
+                      onClick={() => startEditing(item)}
                       className="rounded-lg border border-blue-500 bg-blue-50 px-4 py-2 font-medium text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
                     >
                       Edit
@@ -1023,12 +813,8 @@ function OwnerMenuManagement({
 
                     <button
                       type="button"
-                      disabled={
-                        actionBusy || imageBusy
-                      }
-                      onClick={() =>
-                        toggleAvailability(item)
-                      }
+                      disabled={actionBusy || imageBusy}
+                      onClick={() => toggleAvailability(item)}
                       className="rounded-lg border border-blue-500 bg-blue-50 px-4 py-2 font-medium text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
                     >
                       {busyItemId === item._id
@@ -1042,25 +828,17 @@ function OwnerMenuManagement({
 
                     <button
                       type="button"
-                      disabled={
-                        actionBusy || imageBusy
-                      }
-                      onClick={() =>
-                        handleDelete(item._id)
-                      }
+                      disabled={actionBusy || imageBusy}
+                      onClick={() => handleDelete(item._id)}
                       className="rounded-lg bg-red-50 px-4 py-2 text-red-600 hover:bg-red-100 disabled:opacity-50"
                     >
                       Delete
                     </button>
-
                   </div>
-
                 </article>
               ))}
-
             </div>
           )}
-
         </section>
       </div>
     </main>

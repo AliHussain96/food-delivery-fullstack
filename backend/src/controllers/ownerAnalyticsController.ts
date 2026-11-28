@@ -1,35 +1,32 @@
+import type { Response } from "express";
 
-import { Response } from "express";
-// import Order from "../models/Orders";
-import Order, { type OrderStatus } from "../models/Orders";
+import Order, {
+  type OrderStatus,
+} from "../models/Orders";
+
 import Restaurant from "../models/Restaurant";
-import { AuthRequest } from "../middleware/authMiddleware";
-import mongoose from "mongoose";
 
-// Order statuses supported by FoodNest
-// type OrderStatus =
-//   | "pending"
-//   | "confirmed"
-//   | "preparing"
-//   | "delivered"
-//   | "cancelled";
+import type {
+  AuthRequest,
+} from "../middleware/authMiddleware";
+
+import logger from "../config/logger";
 
 interface StatusCount {
   _id: OrderStatus;
   count: number;
 }
 
-interface DailySale {
-  date: string;
+interface DailySaleAggregate {
+  _id: string;
   revenue: number;
   orders: number;
 }
 
-interface RestaurantPerformance {
-  restaurantId: string;
-  restaurantName: string;
-  deliveredOrders: number;
-  completedOrderValue: number;
+interface RestaurantAggregate {
+  _id: unknown;
+  revenue: number;
+  orders: number;
 }
 
 const roundMoney = (amount: number): number => {
@@ -39,7 +36,7 @@ const roundMoney = (amount: number): number => {
 // GET /api/owner/analytics
 export async function getOwnerAnalytics(
   req: AuthRequest,
-  res: Response
+  res: Response,
 ): Promise<void> {
   try {
     const ownerId = req.userId;
@@ -52,7 +49,7 @@ export async function getOwnerAnalytics(
       return;
     }
 
-    // 1. Fetch restaurants belonging to this owner
+    // Fetch owned restaurants
     const restaurants = await Restaurant.find({
       ownerId,
     })
@@ -60,14 +57,15 @@ export async function getOwnerAnalytics(
       .lean();
 
     const restaurantIds = restaurants.map(
-      (restaurant) => restaurant._id
+      (restaurant) => restaurant._id,
     );
 
-    // 2. Match only eligible orders
+    // Eligible orders
     const orderFilter = {
       restaurantId: {
         $in: restaurantIds,
       },
+
       $or: [
         {
           paymentMethod: "COD",
@@ -79,57 +77,120 @@ export async function getOwnerAnalytics(
       ],
     };
 
-    // 3. Get status counts and delivered orders
-    const statusCounts = await Order.aggregate<StatusCount>([
-      {
-        $match: orderFilter,
-      },
-      {
-        $group: {
-          _id: "$status",
-          count: {
-            $sum: 1,
+    const deliveredFilter = {
+      ...orderFilter,
+      status: "delivered",
+    };
+
+    // Last seven UTC calendar days
+    const now = new Date();
+
+    const todayUTC = new Date(
+      Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate(),
+      ),
+    );
+
+    const startDate = new Date(todayUTC);
+    startDate.setUTCDate(
+      startDate.getUTCDate() - 6,
+    );
+
+    const endDate = new Date(todayUTC);
+    endDate.setUTCDate(
+      endDate.getUTCDate() + 1,
+    );
+
+    // Execute independent aggregations concurrently
+    const [
+      statusCounts,
+      dailyResults,
+      restaurantResults,
+    ] = await Promise.all([
+      Order.aggregate<StatusCount>([
+        {
+          $match: orderFilter,
+        },
+        {
+          $group: {
+            _id: "$status",
+            count: {
+              $sum: 1,
+            },
           },
         },
-      },
+      ]),
+
+      Order.aggregate<DailySaleAggregate>([
+        {
+          $match: {
+            ...deliveredFilter,
+
+            createdAt: {
+              $gte: startDate,
+              $lt: endDate,
+            },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                format: "%Y-%m-%d",
+                date: "$createdAt",
+                timezone: "UTC",
+              },
+            },
+
+            revenue: {
+              $sum: "$totalAmount",
+            },
+
+            orders: {
+              $sum: 1,
+            },
+          },
+        },
+      ]),
+
+      Order.aggregate<RestaurantAggregate>([
+        {
+          $match: deliveredFilter,
+        },
+        {
+          $group: {
+            _id: "$restaurantId",
+
+            revenue: {
+              $sum: "$totalAmount",
+            },
+
+            orders: {
+              $sum: 1,
+            },
+          },
+        },
+      ]),
     ]);
 
-   interface DeliveredOrder {
-  restaurantId?: mongoose.Types.ObjectId;
-  totalAmount: number;
-  createdAt: Date;
-}
-
-const deliveredOrders = await Order.find({
-  restaurantId: { $in: restaurantIds },
-  status: "delivered",
-  $or: [
-    { paymentMethod: "COD" },
-    {
-      paymentMethod: "RAZORPAY",
-      paymentStatus: "paid",
-    },
-  ],
-})
-  .select("restaurantId totalAmount createdAt")
-  .lean<DeliveredOrder[]>();
-
-    // 4. Initialize order statistics
+    // Initialize status counts
     const statuses: Record<OrderStatus, number> = {
-  pending: 0,
-  confirmed: 0,
-  preparing: 0,
-  ready_for_pickup: 0,
-  out_for_delivery: 0,
-  delivered: 0,
-  cancelled: 0,
-};
+      pending: 0,
+      confirmed: 0,
+      preparing: 0,
+      ready_for_pickup: 0,
+      out_for_delivery: 0,
+      delivered: 0,
+      cancelled: 0,
+    };
 
     for (const item of statusCounts) {
       if (
         Object.prototype.hasOwnProperty.call(
           statuses,
-          item._id
+          item._id,
         )
       ) {
         statuses[item._id] = item.count;
@@ -137,104 +198,88 @@ const deliveredOrders = await Order.find({
     }
 
     const totalOrders = Object.values(
-      statuses
-    ).reduce((total, count) => total + count, 0);
+      statuses,
+    ).reduce(
+      (total, count) => total + count,
+      0,
+    );
 
-    // 5. Calculate completed order value
+    // Total completed order value
     const completedOrderValue = roundMoney(
-      deliveredOrders.reduce(
-        (total, order) =>
-          total + order.totalAmount,
-        0
-      )
+      restaurantResults.reduce(
+        (total, item) => total + item.revenue,
+        0,
+      ),
     );
 
-    // 6. Generate last 7 UTC calendar days
-    const today = new Date();
-
-    const startOfTodayUTC = Date.UTC(
-      today.getUTCFullYear(),
-      today.getUTCMonth(),
-      today.getUTCDate()
+    // Build daily sales lookup
+    const dailyMap = new Map(
+      dailyResults.map((item) => [
+        item._id,
+        item,
+      ]),
     );
 
-    const dailySales: DailySale[] = [];
+    const dailySales = Array.from(
+      { length: 7 },
+      (_, index) => {
+        const date = new Date(startDate);
 
-    for (let i = 6; i >= 0; i--) {
-      const date = new Date(
-        startOfTodayUTC - i * 24 * 60 * 60 * 1000
-      );
+        date.setUTCDate(
+          startDate.getUTCDate() + index,
+        );
 
-      dailySales.push({
-        date: date.toISOString().split("T")[0],
-        revenue: 0,
-        orders: 0,
-      });
-    }
+        const dateString =
+          date.toISOString().slice(0, 10);
 
-    // 7. Build a lookup map for daily sales
-    const salesMap = new Map<string, DailySale>();
+        const result = dailyMap.get(dateString);
 
-    for (const day of dailySales) {
-      salesMap.set(day.date, day);
-    }
+        return {
+          date: dateString,
 
-    // 8. Group delivered orders by creation date
-    for (const order of deliveredOrders) {
-      const orderDate = new Date(
-        order.createdAt
-      )
-        .toISOString()
-        .split("T")[0];
+          revenue: roundMoney(
+            result?.revenue ?? 0,
+          ),
 
-      const day = salesMap.get(orderDate);
+          orders: result?.orders ?? 0,
+        };
+      },
+    );
 
-      if (day) {
-        day.revenue += order.totalAmount;
-        day.orders += 1;
-      }
-    }
+    // Build restaurant performance lookup
+    const performanceMap = new Map(
+      restaurantResults.map((item) => [
+        String(item._id),
+        item,
+      ]),
+    );
 
-    // Round revenue to two decimal places
-    for (const day of dailySales) {
-      day.revenue = roundMoney(day.revenue);
-    }
-
-    // 9. Calculate performance for each restaurant
-    const restaurantPerformance: RestaurantPerformance[] =
+    const restaurantPerformance =
       restaurants.map((restaurant) => {
         const restaurantId = String(
-          restaurant._id
+          restaurant._id,
         );
 
-        const restaurantOrders =
-          deliveredOrders.filter(
-            (order) =>
-              String(order.restaurantId) ===
-              restaurantId
-          );
-
-        const restaurantRevenue = roundMoney(
-          restaurantOrders.reduce(
-            (total, order) =>
-              total + order.totalAmount,
-            0
-          )
-        );
+        const result =
+          performanceMap.get(restaurantId);
 
         return {
           restaurantId,
+
           restaurantName: restaurant.name,
+
           deliveredOrders:
-            restaurantOrders.length,
-          completedOrderValue:
-            restaurantRevenue,
+            result?.orders ?? 0,
+
+          completedOrderValue: roundMoney(
+            result?.revenue ?? 0,
+          ),
         };
       });
 
-    // 10. Return analytics response
     res.status(200).json({
       success: true,
+
       data: {
         totalRestaurants: restaurants.length,
         totalOrders,
@@ -244,16 +289,22 @@ const deliveredOrders = await Order.find({
         restaurantPerformance,
       },
     });
-  } catch (error: unknown) {
-    console.error(
-      "Owner analytics error:",
-      error
+  } catch (error) {
+    logger.error(
+      {
+        requestId: req.id,
+
+        errorName:
+          error instanceof Error
+            ? error.name
+            : "UnknownError",
+      },
+      "Owner analytics failed",
     );
 
     res.status(500).json({
       success: false,
-      message:
-        "Unable to fetch owner analytics",
+      message: "Unable to fetch owner analytics",
     });
   }
 }

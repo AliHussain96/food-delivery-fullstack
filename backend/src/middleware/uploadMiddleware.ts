@@ -6,17 +6,14 @@ import type {
   NextFunction,
 } from "express";
 
-const MAX_FILE_SIZE =
-  5 * 1024 * 1024;
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-// Supported image MIME types
 const allowedMimeTypes = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
 ]);
 
-// Temporarily store the file in memory
 const storage = multer.memoryStorage();
 
 const upload = multer({
@@ -27,20 +24,15 @@ const upload = multer({
     files: 1,
     fields: 5,
     parts: 6,
+    fieldNameSize: 100,
+    fieldSize: 1024,
+    headerPairs: 100,
   },
 
-  fileFilter: (
-    _req,
-    file,
-    callback,
-  ) => {
-    if (
-      !allowedMimeTypes.has(file.mimetype)
-    ) {
+  fileFilter: (_req, file, callback) => {
+    if (!allowedMimeTypes.has(file.mimetype)) {
       callback(
-        new Error(
-          "Only JPG, PNG and WebP images are allowed",
-        ),
+        new Error("Unsupported image format"),
       );
 
       return;
@@ -50,29 +42,51 @@ const upload = multer({
   },
 });
 
-// Accept a single image
+// ======================================
+// SINGLE IMAGE UPLOAD
+// ======================================
+
 export function uploadSingleImage(
   req: Request,
   res: Response,
   next: NextFunction,
 ): void {
+  // Accept only multipart form requests.
+
+  if (!req.is("multipart/form-data")) {
+    res.status(415).json({
+      success: false,
+      message:
+        "Content-Type must be multipart/form-data",
+    });
+
+    return;
+  }
+
   upload.single("image")(
     req,
     res,
     (error: unknown) => {
       if (!error) {
+        if (!req.file?.buffer?.length) {
+          res.status(400).json({
+            success: false,
+            message: "Please select a valid image",
+          });
+
+          return;
+        }
+
         next();
+
         return;
       }
 
       if (error instanceof multer.MulterError) {
-        if (
-          error.code === "LIMIT_FILE_SIZE"
-        ) {
+        if (error.code === "LIMIT_FILE_SIZE") {
           res.status(413).json({
             success: false,
-            message:
-              "Image size cannot exceed 5 MB",
+            message: "Image size cannot exceed 5 MB",
           });
 
           return;
@@ -80,7 +94,7 @@ export function uploadSingleImage(
 
         res.status(400).json({
           success: false,
-          message: error.message,
+          message: "Invalid image upload request",
         });
 
         return;
@@ -89,9 +103,7 @@ export function uploadSingleImage(
       res.status(400).json({
         success: false,
         message:
-          error instanceof Error
-            ? error.message
-            : "Image upload failed",
+          "Invalid image. Only JPG, PNG and WebP are supported.",
       });
     },
   );

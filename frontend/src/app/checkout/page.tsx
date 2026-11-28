@@ -252,17 +252,36 @@ export default function CheckoutPage() {
     message: string;
   } | null>(null);
 
+  const deliveryRequestKey = JSON.stringify([
+  deliveryCheckKey,
+  isAuthenticated,
+  loaded,
+  locationReady,
+  addressMode,
+  selectedAddressId,
+  deliveryCity,
+  deliveryArea,
+]);
+
+const [previousDeliveryRequestKey, setPreviousDeliveryRequestKey] =
+  useState(deliveryRequestKey);
+
+if (previousDeliveryRequestKey !== deliveryRequestKey) {
+  setPreviousDeliveryRequestKey(deliveryRequestKey);
+  setDeliveryStatus(null);
+}
+
   useEffect(() => {
     if (!isAuthenticated || !loaded || !singleRestaurantId || !locationReady)
       return;
 
     const controller = new AbortController();
     const key = deliveryCheckKey;
-    setDeliveryStatus({
-      key,
-      state: "checking",
-      message: "Checking delivery availability...",
-    });
+    // setDeliveryStatus({
+    //   key,
+    //   state: "checking",
+    //   message: "Checking delivery availability...",
+    // });
 
     const location =
       addressMode === "saved"
@@ -311,13 +330,31 @@ export default function CheckoutPage() {
     pricing: OrderPricePreview;
   } | null>(null);
   const [priceError, setPriceError] = useState("");
-  const [priceLoading, setPriceLoading] = useState(false);
+  const [priceLoading, setPriceLoading] = useState(true);
 
   // Includes item IDs, quantities, and selected delivery location.
   const priceKey = JSON.stringify({
-    items: cart.map((item) => ({ menuItemId: item._id, quantity: item.quantity })),
-    location: deliveryCheckKey,
-  });
+  items: cart.map((item) => ({
+    menuItemId: item._id,
+    quantity: item.quantity,
+  })),
+  location: deliveryCheckKey,
+});
+
+const pricingRequestKey = JSON.stringify([
+  priceKey,
+  deliveryRequestKey,
+]);
+
+const [previousPricingRequestKey, setPreviousPricingRequestKey] =
+  useState(pricingRequestKey);
+
+if (previousPricingRequestKey !== pricingRequestKey) {
+  setPreviousPricingRequestKey(pricingRequestKey);
+  setPricePreview(null);
+  setPriceError("");
+  setPriceLoading(true);
+}
 
   useEffect(() => {
     if (!isAuthenticated || !loaded || cart.length === 0 || !singleRestaurantId || !locationReady) {
@@ -325,9 +362,9 @@ export default function CheckoutPage() {
     }
     const controller = new AbortController();
     const key = priceKey;
-    setPriceLoading(true);
-    setPriceError("");
-    setPricePreview(null);
+    // setPriceLoading(true);
+    // setPriceError("");
+    // setPricePreview(null);
     const timer = window.setTimeout(() => {
       void getOrderPricePreview(
         {
@@ -359,12 +396,34 @@ export default function CheckoutPage() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [isAuthenticated, loaded, priceKey, singleRestaurantId, locationReady, addressMode, selectedAddressId, deliveryCity, deliveryArea]);
+  }, [
+  isAuthenticated,
+  loaded,
+  cart,
+  priceKey,
+  singleRestaurantId,
+  locationReady,
+  addressMode,
+  selectedAddressId,
+  deliveryCity,
+  deliveryArea,
+]);
 
   const currentPricing = pricePreview?.key === priceKey ? pricePreview.pricing : null;
 
   const currentDeliveryStatus =
-    deliveryStatus?.key === deliveryCheckKey ? deliveryStatus : null;
+  deliveryStatus?.key === deliveryCheckKey
+    ? deliveryStatus
+    : isAuthenticated &&
+        loaded &&
+        singleRestaurantId &&
+        locationReady
+      ? {
+          key: deliveryCheckKey,
+          state: "checking" as const,
+          message: "Checking delivery availability...",
+        }
+      : null;
   const canPlaceOrder =
     !loading &&
     !addressesLoading &&

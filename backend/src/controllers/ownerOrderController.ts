@@ -33,7 +33,8 @@ function isActionablePayment(order: {
   paymentStatus: string;
 }) {
   return (
-    order.paymentMethod === "COD" ||
+    (order.paymentMethod === "COD" &&
+      ["pending", "paid"].includes(order.paymentStatus)) ||
     (order.paymentMethod === "RAZORPAY" && order.paymentStatus === "paid")
   );
 }
@@ -325,6 +326,9 @@ export async function updateOwnerOrderStatus(
         $or: [
           {
             paymentMethod: "COD",
+            paymentStatus: {
+              $in: ["pending", "paid"],
+            },
           },
           {
             paymentMethod: "RAZORPAY",

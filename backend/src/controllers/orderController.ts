@@ -110,7 +110,9 @@ export async function createOrder(
     const menuItems = await MenuItem.find({
       _id: { $in: [...quantities.keys()] },
       isAvailable: true,
-    });
+    })
+      .select("_id restaurantId name price")
+      .lean();
 
     if (menuItems.length !== quantities.size) {
       res.status(400).json({
@@ -165,7 +167,9 @@ export async function createOrder(
       const savedAddress = await Address.findOne({
         _id: addressId,
         userId,
-      });
+      })
+        .select("fullName phone addressLine area city state pincode")
+        .lean();
 
       if (!savedAddress) {
         res.status(404).json({
@@ -309,14 +313,95 @@ export async function getOrders(
   res: Response,
 ): Promise<void> {
   try {
-    const orders = await Order.find({
-      userId: req.userId,
-    }).sort({ createdAt: -1 });
+    const userId = req.userId;
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+      return;
+    }
+
+    const filter = { userId };
+
+    // Preserve existing frontend compatibility.
+    const paginationRequested =
+      req.query.page !== undefined || req.query.limit !== undefined;
+
+    if (!paginationRequested) {
+      const orders = await Order.find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .lean();
+
+      res.status(200).json({
+        success: true,
+        count: orders.length,
+        data: orders,
+      });
+
+      return;
+    }
+
+    const rawPage = req.query.page ?? "1";
+    const rawLimit = req.query.limit ?? "20";
+
+    if (
+      typeof rawPage !== "string" ||
+      typeof rawLimit !== "string" ||
+      !/^[1-9]\d*$/.test(rawPage) ||
+      !/^[1-9]\d*$/.test(rawLimit)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid pagination parameters",
+      });
+      return;
+    }
+
+    const page = Number(rawPage);
+    const limit = Number(rawLimit);
+
+    if (
+      !Number.isSafeInteger(page) ||
+      !Number.isSafeInteger(limit) ||
+      page > 10000 ||
+      limit > 100
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Pagination limit exceeded",
+      });
+      return;
+    }
+
+    const skip = (page - 1) * limit;
+
+    const [orders, total] = await Promise.all([
+      Order.find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+
+      Order.countDocuments(filter),
+    ]);
+
+    const totalPages = Math.ceil(total / limit);
 
     res.status(200).json({
       success: true,
       count: orders.length,
       data: orders,
+
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1,
+      },
     });
   } catch (error) {
     console.error("Get orders error:", error);
@@ -359,7 +444,7 @@ export async function getOrderById(
     const order = await Order.findOne({
       _id: id,
       userId,
-    });
+    }).lean();
 
     if (!order) {
       res.status(404).json({
@@ -415,6 +500,7 @@ export const cancelOrder = async (
         userId,
         status: { $in: ["pending", "confirmed"] },
         paymentMethod: "COD",
+        paymentStatus: "pending",
       },
       {
         $set: {
@@ -448,11 +534,10 @@ export const cancelOrder = async (
     }
 
     // Check ownership without exposing another
-    // customer's order details.
-    const existingOrder = await Order.findOne({
+    const existingOrder = await Order.exists({
       _id: orderId,
       userId,
-    }).select("_id status");
+    });
 
     if (!existingOrder) {
       res.status(404).json({

@@ -4,7 +4,8 @@ import {
   createContext,
   useContext,
   useEffect,
-  useState,
+  useMemo,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -15,21 +16,101 @@ import {
 
 import { useAuth } from "@/context/AuthContext";
 
+// ======================================
+// SOCKET CONTEXT TYPES
+// ======================================
+
 interface SocketContextType {
   socket: Socket | null;
+
   isConnected: boolean;
+
   socketError: string | null;
 }
+
+interface SocketConnectionError extends Error {
+  data?: {
+    code?: string;
+  };
+}
+
+// ======================================
+// CONTEXT
+// ======================================
 
 const SocketContext =
   createContext<SocketContextType | undefined>(
     undefined,
   );
 
+// ======================================
+// CONFIGURATION
+// ======================================
+
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
   "http://localhost:5000"
-).replace(/\/$/, "");
+).replace(/\/+$/, "");
+
+const EMPTY_SNAPSHOT: SocketContextType = {
+  socket: null,
+
+  isConnected: false,
+
+  socketError: null,
+};
+
+// ======================================
+// SOCKET EXTERNAL STORE
+// ======================================
+
+function createSocketStore(identity: string) {
+  let snapshot = EMPTY_SNAPSHOT;
+
+  const listeners = new Set<() => void>();
+
+  return {
+    identity,
+
+    getSnapshot() {
+      return snapshot;
+    },
+
+    getServerSnapshot() {
+      return EMPTY_SNAPSHOT;
+    },
+
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
+    update(value: SocketContextType) {
+      // Prevent unnecessary React renders.
+
+      if (
+        snapshot.socket === value.socket &&
+        snapshot.isConnected === value.isConnected &&
+        snapshot.socketError === value.socketError
+      ) {
+        return;
+      }
+
+      snapshot = value;
+
+      listeners.forEach((listener) => {
+        listener();
+      });
+    },
+  };
+}
+
+// ======================================
+// SOCKET PROVIDER
+// ======================================
 
 export function SocketProvider({
   children,
@@ -39,37 +120,47 @@ export function SocketProvider({
   const { user, authLoading } = useAuth();
 
   const userId = user?._id;
+
   const userRole = user?.role;
 
-  const [socket, setSocket] =
-    useState<Socket | null>(null);
+  // Isolate connections between accounts.
 
-  const [isConnected, setIsConnected] =
-    useState(false);
+  const socketIdentity = JSON.stringify([
+    userId ?? null,
+    userRole ?? null,
+    authLoading,
+  ]);
 
-  const [socketError, setSocketError] =
-    useState<string | null>(null);
+  const store = useMemo(
+    () => createSocketStore(socketIdentity),
+    [socketIdentity],
+  );
+
+  const snapshot = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getServerSnapshot,
+  );
+
+  // ====================================
+  // CONNECTION LIFECYCLE
+  // ====================================
 
   useEffect(() => {
-    // Wait until authentication is completed
-    if (authLoading) {
+    if (authLoading || !userId) {
       return;
     }
 
-    // Do not connect unauthenticated users
-    if (!userId) {
-      setSocket(null);
-      setIsConnected(false);
-      setSocketError(null);
+    let active = true;
 
-      return;
-    }
+    let permanentlyDisconnected = false;
 
-    // Create socket connection
     const socketInstance = io(API_URL, {
       withCredentials: true,
 
       autoConnect: false,
+
+      // Automatic reconnection.
 
       reconnection: true,
 
@@ -77,92 +168,257 @@ export function SocketProvider({
 
       reconnectionDelay: 1000,
 
-      reconnectionDelayMax: 5000,
+      reconnectionDelayMax: 10_000,
 
-      timeout: 10000,
+      randomizationFactor: 0.5,
+
+      timeout: 10_000,
+
+      // Preserve transport fallback.
+
+      transports: ["polling", "websocket"],
+
+      // Isolate this authenticated connection.
+
+      forceNew: true,
     });
 
-    setSocket(socketInstance);
-    setSocketError(null);
+    store.update({
+      socket: socketInstance,
 
-    // Connection successful
-    socketInstance.on("connect", () => {
-      setIsConnected(true);
-      setSocketError(null);
+      isConnected: false,
 
-      console.log(
-        "Socket connected:",
-        socketInstance.id,
-      );
+      socketError: null,
     });
 
-    // Server authentication confirmation
-    socketInstance.on(
-      "socket:connected",
-      (data) => {
-        console.log(
-          "Socket authentication successful:",
-          data,
-        );
-      },
-    );
+    // ==================================
+    // SUCCESSFUL CONNECTION
+    // ==================================
 
-    // Handle disconnection
-    socketInstance.on(
-      "disconnect",
-      (reason) => {
-        setIsConnected(false);
+    function handleConnect() {
+      if (!active) return;
 
+      permanentlyDisconnected = false;
+
+      store.update({
+        socket: socketInstance,
+
+        isConnected: true,
+
+        socketError: null,
+      });
+
+      if (
+        process.env.NODE_ENV !== "production"
+      ) {
+        console.log("Socket connected");
+      }
+    }
+
+    // ==================================
+    // DISCONNECTION
+    // ==================================
+
+    function handleDisconnect(reason: string) {
+      if (!active) return;
+
+      if (reason === "io server disconnect") {
+        // Do not reconnect automatically after
+        // logout, session expiry or server rejection.
+
+        permanentlyDisconnected = true;
+      }
+
+      store.update({
+        socket: socketInstance,
+
+        isConnected: false,
+
+        socketError: permanentlyDisconnected
+          ? "Real-time connection ended by server"
+          : null,
+      });
+
+      if (
+        process.env.NODE_ENV !== "production"
+      ) {
         console.log(
           "Socket disconnected:",
           reason,
         );
-      },
-    );
+      }
+    }
 
-    // Handle connection errors
-    socketInstance.on(
-      "connect_error",
-      (error) => {
-        setIsConnected(false);
+    // ==================================
+    // CONNECTION ERROR
+    // ==================================
 
-        setSocketError(error.message);
+    function handleConnectError(
+      error: SocketConnectionError,
+    ) {
+      if (!active) return;
 
+      const code = error.data?.code;
+
+      const terminalCodes = [
+        "AUTH_REQUIRED",
+        "INVALID_SESSION",
+        "SESSION_EXPIRED",
+        "CONNECTION_LIMIT",
+      ];
+
+      if (
+        code &&
+        terminalCodes.includes(code)
+      ) {
+        permanentlyDisconnected = true;
+
+        socketInstance.disconnect();
+      }
+
+      store.update({
+        socket: socketInstance,
+
+        isConnected: false,
+
+        socketError:
+          error.message ||
+          "Unable to establish real-time connection",
+      });
+
+      if (
+        process.env.NODE_ENV !== "production"
+      ) {
         console.error(
           "Socket connection error:",
           error.message,
         );
-      },
+      }
+    }
+
+    // ==================================
+    // RECONNECTION FAILURE
+    // ==================================
+
+    function handleReconnectFailed() {
+      if (!active) return;
+
+      store.update({
+        socket: socketInstance,
+
+        isConnected: false,
+
+        socketError:
+          "Real-time connection unavailable. Using fallback updates.",
+      });
+    }
+
+    // ==================================
+    // NETWORK RECOVERY
+    // ==================================
+
+    function handleOnline() {
+      if (
+        !active ||
+        permanentlyDisconnected ||
+        socketInstance.connected ||
+        socketInstance.active
+      ) {
+        return;
+      }
+
+      socketInstance.connect();
+    }
+
+    // ==================================
+    // REGISTER SOCKET LISTENERS
+    // ==================================
+
+    socketInstance.on(
+      "connect",
+      handleConnect,
     );
 
-    // Connect after event listeners are registered
+    socketInstance.on(
+      "disconnect",
+      handleDisconnect,
+    );
+
+    socketInstance.on(
+      "connect_error",
+      handleConnectError,
+    );
+
+    socketInstance.io.on(
+      "reconnect_failed",
+      handleReconnectFailed,
+    );
+
+    window.addEventListener(
+      "online",
+      handleOnline,
+    );
+
+    // ==================================
+    // ESTABLISH CONNECTION
+    // ==================================
+
     socketInstance.connect();
 
-    // Cleanup when user changes or logs out
+    // ==================================
+    // CLEANUP
+    // ==================================
+
     return () => {
-      socketInstance.removeAllListeners();
+      active = false;
+
+      window.removeEventListener(
+        "online",
+        handleOnline,
+      );
+
+      socketInstance.off(
+        "connect",
+        handleConnect,
+      );
+
+      socketInstance.off(
+        "disconnect",
+        handleDisconnect,
+      );
+
+      socketInstance.off(
+        "connect_error",
+        handleConnectError,
+      );
+
+      socketInstance.io.off(
+        "reconnect_failed",
+        handleReconnectFailed,
+      );
 
       socketInstance.disconnect();
 
-      setSocket(null);
-      setIsConnected(false);
+      store.update(EMPTY_SNAPSHOT);
     };
-  }, [userId, userRole, authLoading]);
+  }, [
+    userId,
+    userRole,
+    authLoading,
+    store,
+  ]);
 
   return (
-    <SocketContext.Provider
-      value={{
-        socket,
-        isConnected,
-        socketError,
-      }}
-    >
+    <SocketContext.Provider value={snapshot}>
       {children}
     </SocketContext.Provider>
   );
 }
 
-// Custom hook
+// ======================================
+// SOCKET HOOK
+// ======================================
+
 export function useSocket() {
   const context = useContext(SocketContext);
 

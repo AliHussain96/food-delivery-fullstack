@@ -1,4 +1,3 @@
-
 import { Router } from "express";
 
 import {
@@ -9,49 +8,126 @@ import {
   deleteRestaurant,
 } from "../controllers/restaurantController";
 
-import { getRestaurantRecommendations } from "../controllers/recommendationController";
+import {
+  getRestaurantRecommendations,
+} from "../controllers/recommendationController";
 
-import { protect } from "../middleware/authMiddleware";
-import { requireAdmin } from "../middleware/adminMiddleware";
-import { requireTrustedOrigin } from "../middleware/requireTrustedOrigin";
+import {
+  protect,
+  adminOnly,
+} from "../middleware/authMiddleware";
+
+import {
+  requireTrustedOrigin,
+} from "../middleware/requireTrustedOrigin";
+
+import {
+  validateRequest,
+} from "../middleware/validateRequest";
+
+import {
+  idParamsSchema,
+} from "../validators/paramSchemas";
+
+import {
+  createRestaurantSchema,
+  updateRestaurantSchema,
+} from "../validators/restaurantSchemas";
 
 const router = Router();
 
-// PUBLIC ROUTES
-router.get("/", getRestaurants);
+// ======================================
+// PUBLIC RESTAURANT ROUTES
+// ======================================
+
+// Existing advanced search and filters
+router.get(
+  "/",
+  getRestaurants,
+);
 
 // Restaurant recommendations
-router.get(
+router.get<{ id: string }>(
   "/:id/recommendations",
-  getRestaurantRecommendations
+
+  validateRequest({
+    params: idParamsSchema,
+  }),
+
+  getRestaurantRecommendations,
 );
 
-// Get restaurant details
-router.get("/:id", getRestaurantById);
+// Restaurant details
+router.get(
+  "/:id",
 
-// ADMIN-ONLY ROUTES
+  validateRequest({
+    params: idParamsSchema,
+  }),
+
+  getRestaurantById,
+);
+
+// ======================================
+// ADMIN: CREATE RESTAURANT
+// ======================================
+
 router.post(
   "/",
+
   protect,
-  requireAdmin,
+
+  adminOnly,
+
   requireTrustedOrigin,
-  createRestaurant
+
+  validateRequest({
+    body: createRestaurantSchema,
+  }),
+
+  createRestaurant,
 );
+
+// ======================================
+// ADMIN: UPDATE RESTAURANT
+// ======================================
 
 router.patch(
   "/:id",
+
   protect,
-  requireAdmin,
+
+  adminOnly,
+
   requireTrustedOrigin,
-  updateRestaurant
+
+  validateRequest({
+    params: idParamsSchema,
+
+    body: updateRestaurantSchema,
+  }),
+
+  updateRestaurant,
 );
+
+// ======================================
+// ADMIN: DELETE RESTAURANT
+// ======================================
 
 router.delete(
   "/:id",
+
   protect,
-  requireAdmin,
+
+  adminOnly,
+
   requireTrustedOrigin,
-  deleteRestaurant
+
+  validateRequest({
+    params: idParamsSchema,
+  }),
+
+  deleteRestaurant,
 );
 
 export default router;

@@ -1,19 +1,20 @@
-
 "use client";
 
 import {
   createContext,
   useContext,
-  useEffect,
-  useState,
   useCallback,
   useMemo,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
 import { useAuth } from "@/context/AuthContext";
 
-// Cart item structure
+// ======================================
+// CART TYPES
+// ======================================
+
 export interface CartItem {
   _id: string;
   name: string;
@@ -25,19 +26,130 @@ export interface CartItem {
 
 interface CartContextType {
   cart: CartItem[];
-  addToCart: (item: Omit<CartItem, "quantity">) => void;
+
+  addToCart: (
+    item: Omit<CartItem, "quantity">,
+  ) => void;
+
   removeFromCart: (id: string) => void;
+
   increaseQuantity: (id: string) => void;
+
   decreaseQuantity: (id: string) => void;
+
   clearCart: () => void;
+
   totalItems: number;
+
   totalPrice: number;
+
   loaded: boolean;
 }
 
-const CartContext = createContext<CartContextType | undefined>(
-  undefined
-);
+const CartContext =
+  createContext<CartContextType | undefined>(
+    undefined,
+  );
+
+const EMPTY_CART: CartItem[] = [];
+
+const CART_EVENT = "foodnest:cart-changed";
+
+interface CartSnapshot {
+  raw: string | null;
+  items: CartItem[];
+}
+
+const cartCache =
+  new Map<string, CartSnapshot>();
+
+// ======================================
+// READ CART FROM LOCAL STORAGE
+// ======================================
+
+function readCart(key: string): CartItem[] {
+  try {
+    const raw = localStorage.getItem(key);
+
+    const cached = cartCache.get(key);
+
+    if (cached && cached.raw === raw) {
+      return cached.items;
+    }
+
+    const parsed: unknown = raw
+      ? JSON.parse(raw)
+      : [];
+
+    const items: CartItem[] =
+      Array.isArray(parsed)
+        ? parsed.filter(
+            (item): item is CartItem =>
+              typeof item === "object" &&
+              item !== null &&
+              typeof item._id === "string" &&
+              typeof item.name === "string" &&
+              typeof item.price === "number" &&
+              Number.isFinite(item.price) &&
+              item.price >= 0 &&
+              Number.isInteger(item.quantity) &&
+              item.quantity > 0,
+          )
+        : EMPTY_CART;
+
+    cartCache.set(key, {
+      raw,
+      items,
+    });
+
+    return items;
+  } catch {
+    return EMPTY_CART;
+  }
+}
+
+// ======================================
+// WRITE CART TO LOCAL STORAGE
+// ======================================
+
+function writeCart(
+  key: string,
+  items: CartItem[],
+): void {
+  try {
+    const raw = JSON.stringify(items);
+
+    localStorage.setItem(key, raw);
+
+    cartCache.set(key, {
+      raw,
+      items,
+    });
+
+    window.dispatchEvent(
+      new CustomEvent(CART_EVENT, {
+        detail: key,
+      }),
+    );
+  } catch (error) {
+    console.error(
+      "Failed to save cart:",
+      error,
+    );
+  }
+}
+
+// ======================================
+// SERVER SNAPSHOT
+// ======================================
+
+function getServerSnapshot(): null {
+  return null;
+}
+
+// ======================================
+// CART PROVIDER
+// ======================================
 
 export function CartProvider({
   children,
@@ -52,95 +164,123 @@ export function CartProvider({
       ? `foodnest_cart_${user._id}`
       : "foodnest_guest_cart";
 
-  // Each storage key gets its own cart state.
-  // This avoids briefly exposing the previous user's cart.
-  const [cartState, setCartState] = useState<{
-    key: string;
-    items: CartItem[];
-  } | null>(null);
+  // ====================================
+  // SUBSCRIBE TO CART CHANGES
+  // ====================================
 
-  const loaded =
-    storageKey !== null && cartState?.key === storageKey;
+  const subscribe = useCallback(
+    (callback: () => void) => {
+      if (!storageKey) {
+        return () => {};
+      }
 
-  const cart = loaded ? cartState!.items : [];
-
-  // Load the correct cart when the authenticated user changes
-  useEffect(() => {
-    if (!storageKey) return;
-
-    try {
-      const savedCart = localStorage.getItem(storageKey);
-
-      const parsed: unknown = savedCart
-        ? JSON.parse(savedCart)
-        : [];
-
-      const items: CartItem[] = Array.isArray(parsed)
-        ? parsed.filter(
-            (item): item is CartItem =>
-              typeof item === "object" &&
-              item !== null &&
-              typeof item._id === "string" &&
-              typeof item.name === "string" &&
-              typeof item.price === "number" &&
-              typeof item.quantity === "number" &&
-              Number.isInteger(item.quantity) &&
-              item.quantity > 0
-          )
-        : [];
-
-      setCartState({
-        key: storageKey,
-        items,
-      });
-    } catch (error) {
-      console.error("Failed to load cart:", error);
-
-      setCartState({
-        key: storageKey,
-        items: [],
-      });
-    }
-  }, [storageKey]);
-
-  // Save only the cart belonging to the current storage key
-  useEffect(() => {
-    if (!storageKey || !loaded || !cartState) return;
-
-    try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify(cartState.items)
-      );
-    } catch (error) {
-      console.error("Failed to save cart:", error);
-    }
-  }, [storageKey, loaded, cartState]);
-
-  const updateCart = useCallback(
-    (updater: (current: CartItem[]) => CartItem[]) => {
-      if (!storageKey) return;
-
-      setCartState((previous) => {
-        if (!previous || previous.key !== storageKey) {
-          return previous;
+      function handleStorage(
+        event: StorageEvent,
+      ) {
+        if (
+          event.key === storageKey ||
+          event.key === null
+        ) {
+          callback();
         }
+      }
 
-        return {
-          key: storageKey,
-          items: updater(previous.items),
-        };
-      });
+      function handleCartChange(
+        event: Event,
+      ) {
+        const customEvent =
+          event as CustomEvent<string>;
+
+        if (
+          customEvent.detail === storageKey
+        ) {
+          callback();
+        }
+      }
+
+      window.addEventListener(
+        "storage",
+        handleStorage,
+      );
+
+      window.addEventListener(
+        CART_EVENT,
+        handleCartChange,
+      );
+
+      return () => {
+        window.removeEventListener(
+          "storage",
+          handleStorage,
+        );
+
+        window.removeEventListener(
+          CART_EVENT,
+          handleCartChange,
+        );
+      };
     },
-    [storageKey]
+    [storageKey],
   );
 
-  // Add item to cart
+  // ====================================
+  // GET CURRENT CART SNAPSHOT
+  // ====================================
+
+  const getSnapshot = useCallback(() => {
+    if (!storageKey) {
+      return null;
+    }
+
+    return readCart(storageKey);
+  }, [storageKey]);
+
+  const snapshot = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot,
+  );
+
+  const loaded =
+    storageKey !== null &&
+    snapshot !== null;
+
+  const cart = snapshot ?? EMPTY_CART;
+
+  // ====================================
+  // UPDATE CART
+  // ====================================
+
+  const updateCart = useCallback(
+    (
+      updater: (
+        current: CartItem[],
+      ) => CartItem[],
+    ) => {
+      if (!storageKey || !loaded) {
+        return;
+      }
+
+      const current =
+        readCart(storageKey);
+
+      const updated = updater(current);
+
+      writeCart(storageKey, updated);
+    },
+    [storageKey, loaded],
+  );
+
+  // ====================================
+  // ADD TO CART
+  // ====================================
+
   const addToCart = useCallback(
     (item: Omit<CartItem, "quantity">) => {
       updateCart((current) => {
         const existing = current.find(
-          (cartItem) => cartItem._id === item._id
+          (cartItem) =>
+            cartItem._id === item._id,
         );
 
         if (existing) {
@@ -148,9 +288,10 @@ export function CartProvider({
             cartItem._id === item._id
               ? {
                   ...cartItem,
-                  quantity: cartItem.quantity + 1,
+                  quantity:
+                    cartItem.quantity + 1,
                 }
-              : cartItem
+              : cartItem,
           );
         }
 
@@ -163,34 +304,48 @@ export function CartProvider({
         ];
       });
     },
-    [updateCart]
+    [updateCart],
   );
 
-  // Remove item completely
+  // ====================================
+  // REMOVE FROM CART
+  // ====================================
+
   const removeFromCart = useCallback(
     (id: string) => {
       updateCart((current) =>
-        current.filter((item) => item._id !== id)
+        current.filter(
+          (item) => item._id !== id,
+        ),
       );
     },
-    [updateCart]
+    [updateCart],
   );
 
-  // Increase item quantity
+  // ====================================
+  // INCREASE QUANTITY
+  // ====================================
+
   const increaseQuantity = useCallback(
     (id: string) => {
       updateCart((current) =>
         current.map((item) =>
           item._id === id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        )
+            ? {
+                ...item,
+                quantity: item.quantity + 1,
+              }
+            : item,
+        ),
       );
     },
-    [updateCart]
+    [updateCart],
   );
 
-  // Decrease item quantity
+  // ====================================
+  // DECREASE QUANTITY
+  // ====================================
+
   const decreaseQuantity = useCallback(
     (id: string) => {
       updateCart((current) =>
@@ -201,64 +356,95 @@ export function CartProvider({
                   ...item,
                   quantity: item.quantity - 1,
                 }
-              : item
+              : item,
           )
-          .filter((item) => item.quantity > 0)
+          .filter(
+            (item) => item.quantity > 0,
+          ),
       );
     },
-    [updateCart]
+    [updateCart],
   );
 
-  // Clear only the current user's cart
+  // ====================================
+  // CLEAR CART
+  // ====================================
+
   const clearCart = useCallback(() => {
     updateCart(() => []);
   }, [updateCart]);
 
+  // ====================================
+  // CART TOTALS
+  // ====================================
+
   const totalItems = useMemo(
     () =>
       cart.reduce(
-        (total, item) => total + item.quantity,
-        0
+        (total, item) =>
+          total + item.quantity,
+        0,
       ),
-    [cart]
+    [cart],
   );
 
   const totalPrice = useMemo(
     () =>
       cart.reduce(
         (total, item) =>
-          total + item.price * item.quantity,
-        0
+          total +
+          item.price * item.quantity,
+        0,
       ),
-    [cart]
+    [cart],
+  );
+
+  // ====================================
+  // MEMOIZED CONTEXT VALUE
+  // ====================================
+
+  const contextValue = useMemo(
+    () => ({
+      cart,
+      addToCart,
+      removeFromCart,
+      increaseQuantity,
+      decreaseQuantity,
+      clearCart,
+      totalItems,
+      totalPrice,
+      loaded,
+    }),
+    [
+      cart,
+      addToCart,
+      removeFromCart,
+      increaseQuantity,
+      decreaseQuantity,
+      clearCart,
+      totalItems,
+      totalPrice,
+      loaded,
+    ],
   );
 
   return (
-    <CartContext.Provider
-      value={{
-        cart,
-        addToCart,
-        removeFromCart,
-        increaseQuantity,
-        decreaseQuantity,
-        clearCart,
-        totalItems,
-        totalPrice,
-        loaded,
-      }}
-    >
+    <CartContext.Provider value={contextValue}>
       {children}
     </CartContext.Provider>
   );
 }
 
-// Custom hook to access cart
+// ======================================
+// CART HOOK
+// ======================================
+
 export function useCart() {
   const context = useContext(CartContext);
 
   if (!context) {
     throw new Error(
-      "useCart must be used inside CartProvider"
+      "useCart must be used inside CartProvider",
     );
   }
 

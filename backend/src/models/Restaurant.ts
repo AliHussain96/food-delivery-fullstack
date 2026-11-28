@@ -131,6 +131,11 @@ restaurantSchema.index({
   image: 1,
 });
 
+restaurantSchema.index({
+  ownerId: 1,
+  createdAt: -1,
+});
+
 const Restaurant =
   mongoose.models.Restaurant ||
   mongoose.model<IRestaurant>("Restaurant", restaurantSchema);

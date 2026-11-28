@@ -134,20 +134,57 @@ export default function AdminDashboardPage() {
 
   // Authentication and dashboard initialization
   useEffect(() => {
-    if (authLoading) return;
+  if (authLoading) return;
 
-    if (!user) {
-      router.replace("/login");
-      return;
-    }
+  if (!user) {
+    router.replace("/login");
+    return;
+  }
 
-    if (user.role !== "admin") {
-      router.replace("/");
-      return;
-    }
+  if (user.role !== "admin") {
+    router.replace("/");
+    return;
+  }
 
-    void loadDashboard();
-  }, [authLoading, user, router, loadDashboard]);
+  let active = true;
+
+  Promise.allSettled([
+    getAdminOrders(),
+    getDashboardAnalytics(),
+  ])
+    .then(([ordersResult, analyticsResult]) => {
+      if (!active) return;
+
+      if (ordersResult.status === "fulfilled") {
+        setOrders(ordersResult.value);
+      } else {
+        setError(
+          ordersResult.reason instanceof Error
+            ? ordersResult.reason.message
+            : "Failed to load orders"
+        );
+      }
+
+      if (analyticsResult.status === "fulfilled") {
+        setAnalytics(analyticsResult.value);
+      } else {
+        setAnalytics(null);
+
+        setAnalyticsError(
+          analyticsResult.reason instanceof Error
+            ? analyticsResult.reason.message
+            : "Failed to load analytics"
+        );
+      }
+    })
+    .finally(() => {
+      if (active) setLoading(false);
+    });
+
+  return () => {
+    active = false;
+  };
+}, [authLoading, user, router]);
 
   // Update order status
   async function handleStatusChange(orderId: string, status: OrderStatus) {

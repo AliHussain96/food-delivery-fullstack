@@ -108,8 +108,9 @@ export default function ImageUploader({
   const [preview, setPreview] =
     useState("");
 
-  const [urlInput, setUrlInput] =
-    useState(value.url || "");
+  const [urlDraft, setUrlDraft] = useState({ source: value.url || "", text: value.url || "" });
+  const urlInput = urlDraft.source === (value.url || "") ? urlDraft.text : value.url || "";
+  function setUrlInput(text: string) { setUrlDraft({ source: value.url || "", text }); }
 
   const [uploading, setUploading] =
     useState(false);
@@ -123,25 +124,14 @@ export default function ImageUploader({
   const [success, setSuccess] =
     useState("");
 
-  const [previewError, setPreviewError] =
-    useState(false);
+  const [failedPreview, setFailedPreview] = useState<string | null>(null);
+  const displayedImage = selectedFile ? preview : value.url;
+  const previewError = Boolean(displayedImage) && failedPreview === displayedImage;
+  function setPreviewError(failed: boolean) { setFailedPreview(failed ? displayedImage || null : null); }
 
-  // Generate a temporary local preview
   useEffect(() => {
-    if (!selectedFile) {
-      setPreview("");
-      return;
-    }
-
-    const objectUrl =
-      URL.createObjectURL(selectedFile);
-
-    setPreview(objectUrl);
-
-    return () => {
-      URL.revokeObjectURL(objectUrl);
-    };
-  }, [selectedFile]);
+    return () => { if (preview) URL.revokeObjectURL(preview); };
+  }, [preview]);
 
   // Cancel pending frontend request
   // when the component unmounts
@@ -166,15 +156,13 @@ export default function ImageUploader({
     onBusyChange,
   ]);
 
-  // Synchronize existing image URL
-  useEffect(() => {
-    setUrlInput(value.url || "");
-  }, [value.url]);
 
-  // Reset preview error when image changes
-  useEffect(() => {
+
+  function clearSelectedFile() {
+    setSelectedFile(null);
+    setPreview("");
     setPreviewError(false);
-  }, [preview, value.url]);
+  }
 
   function resetFileInput() {
     if (fileInputRef.current) {
@@ -204,6 +192,7 @@ export default function ImageUploader({
     }
 
     setSelectedFile(file);
+    setPreview(URL.createObjectURL(file));
     setPreviewError(false);
   }
 
@@ -304,7 +293,7 @@ export default function ImageUploader({
         imageId: result.imageId,
       });
 
-      setSelectedFile(null);
+      clearSelectedFile();
 
       resetFileInput();
 
@@ -355,7 +344,7 @@ export default function ImageUploader({
       return;
     }
 
-    setSelectedFile(null);
+    clearSelectedFile();
     setError("");
     setSuccess("");
 
@@ -367,7 +356,7 @@ export default function ImageUploader({
       return;
     }
 
-    setSelectedFile(null);
+    clearSelectedFile();
     setUrlInput("");
     setError("");
     setSuccess("");
@@ -397,7 +386,7 @@ export default function ImageUploader({
       return;
     }
 
-    setSelectedFile(null);
+    clearSelectedFile();
 
     // Preserve metadata if the URL is unchanged
     if (trimmedUrl !== value.url) {
@@ -421,7 +410,7 @@ export default function ImageUploader({
     }
 
     setMode(nextMode);
-    setSelectedFile(null);
+    clearSelectedFile();
     setDragging(false);
     setError("");
     setSuccess("");
@@ -431,10 +420,7 @@ export default function ImageUploader({
     resetFileInput();
   }
 
-  const displayedImage =
-    selectedFile
-      ? preview
-      : value.url;
+
 
   const isDisabled =
     disabled || uploading;
@@ -798,3 +784,4 @@ export default function ImageUploader({
     </div>
   );
 }
+

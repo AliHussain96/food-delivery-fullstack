@@ -23,7 +23,6 @@ import {
   Search,
   ArrowUpRight,
   Clock3,
-  CheckCircle2,
   Wallet,
   Menu,
   X,
@@ -72,36 +71,16 @@ export default function OwnerDashboardHome() {
 
   useEffect(() => {
     let active = true;
-
-    async function initialize() {
-      try {
-        setLoading(true);
-
-        const [stats, restaurantList] = await Promise.all([
-          getOwnerAnalytics(),
-          getMyRestaurants(),
-        ]);
-
-        if (!active) return;
-
-        setAnalytics(stats);
-        setRestaurants(restaurantList);
-      } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error ? err.message : "Unable to load dashboard",
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-
-    void initialize();
-
-    return () => {
-      active = false;
-    };
+    Promise.all([getOwnerAnalytics(), getMyRestaurants()]).then(([stats, restaurantList]) => {
+      if (!active) return;
+      setAnalytics(stats);
+      setRestaurants(restaurantList);
+    }).catch(err => {
+      if (active) setError(err instanceof Error ? err.message : "Unable to load dashboard");
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {

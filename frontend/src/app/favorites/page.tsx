@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -9,7 +8,7 @@ import { getFavorites } from "@/services/favoriteService";
 import RestaurantCard from "@/components/RestaurantCard";
 import type { Restaurant } from "@/types/restaurant";
 
-export default function FavoritesPage() {
+function FavoritesContent() {
   const { user, authLoading } = useAuth();
 
   const [favorites, setFavorites] = useState<Restaurant[]>([]);
@@ -33,7 +32,7 @@ export default function FavoritesPage() {
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to load favorite restaurants"
+          : "Unable to load favorite restaurants",
       );
     } finally {
       setLoading(false);
@@ -41,20 +40,39 @@ export default function FavoritesPage() {
   }, [user]);
 
   useEffect(() => {
-    if (!authLoading) {
-      void loadFavorites();
-    }
-  }, [authLoading, loadFavorites]);
+    if (authLoading || !user) return;
+
+    let active = true;
+
+    getFavorites()
+      .then((data) => {
+        if (active) setFavorites(data);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load favorite restaurants",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authLoading, user]);
 
   function handleFavoriteRemoved(restaurantId: string) {
     setFavorites((previous) =>
-      previous.filter(
-        (restaurant) => restaurant._id !== restaurantId
-      )
+      previous.filter((restaurant) => restaurant._id !== restaurantId),
     );
   }
 
-  if (authLoading || loading) {
+  if (authLoading || (user && loading)) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#fffaf7]">
         <p className="text-lg font-semibold text-gray-600">
@@ -97,10 +115,7 @@ export default function FavoritesPage() {
           </span>
 
           <h1 className="mt-6 text-4xl font-extrabold text-gray-900 md:text-5xl">
-            Favorite{" "}
-            <span className="text-orange-600">
-              Restaurants
-            </span>
+            Favorite <span className="text-orange-600">Restaurants</span>
           </h1>
 
           <p className="mt-4 text-lg text-gray-600">
@@ -173,5 +188,15 @@ export default function FavoritesPage() {
         )}
       </section>
     </main>
+  );
+}
+
+export default function FavoritesPage() {
+  const { user, authLoading } = useAuth();
+
+  return (
+    <FavoritesContent
+      key={JSON.stringify([user?._id, authLoading])}
+    />
   );
 }

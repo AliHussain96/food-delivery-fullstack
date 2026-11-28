@@ -2,75 +2,34 @@ import type { Response } from "express";
 import mongoose from "mongoose";
 
 import Address from "../models/Address";
-import type { AuthRequest } from "../middleware/authMiddleware";
 
-const labels = ["Home", "Work", "Other"];
+import type {
+  AuthRequest,
+} from "../middleware/authMiddleware";
 
-function validateAddress(body: unknown) {
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return null;
-  }
+import {
+  createAddressSchema,
+  updateAddressSchema,
+} from "../validators/addressSchemas";
 
-  const data = body as Record<string, unknown>;
-
-  const fields = [
-    "fullName",
-    "phone",
-    "addressLine",
-    "area",
-    "city",
-    "state",
-    "pincode",
-  ] as const;
-
-  const area = (data.area as string).trim();
-
-  for (const field of fields) {
-    if (typeof data[field] !== "string" || !(data[field] as string).trim()) {
-      return null;
-    }
-  }
-
-  const fullName = (data.fullName as string).trim();
-  const phone = (data.phone as string).trim();
-  const addressLine = (data.addressLine as string).trim();
-  const city = (data.city as string).trim();
-  const state = (data.state as string).trim();
-  const pincode = (data.pincode as string).trim();
-
-  const label = data.label ?? "Home";
-
-  if (
-    typeof label !== "string" ||
-    !labels.includes(label) ||
-    fullName.length > 100 ||
-    addressLine.length > 500 ||
-    city.length > 100 ||
-    state.length > 100 ||
-    !/^[0-9]{10}$/.test(phone) ||
-    !/^[0-9]{6}$/.test(pincode)
-  ) {
-    return null;
-  }
-
-  return {
-    label,
-    fullName,
-    phone,
-    addressLine,
-    area,
-    city,
-    state,
-    pincode,
-  };
-}
-
+// ======================================
+// GET SAVED ADDRESSES
 // GET /api/addresses
+// ======================================
+
 export async function getAddresses(
   req: AuthRequest,
   res: Response,
 ): Promise<void> {
   try {
+    if (!req.userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+      return;
+    }
+
     const addresses = await Address.find({
       userId: req.userId,
     }).sort({
@@ -92,7 +51,10 @@ export async function getAddresses(
   }
 }
 
+// ======================================
+// CREATE ADDRESS
 // POST /api/addresses
+// ======================================
 
 export async function createAddress(
   req: AuthRequest,
@@ -101,7 +63,6 @@ export async function createAddress(
   try {
     const userId = req.userId;
 
-    // Validate authentication
     if (!userId) {
       res.status(401).json({
         success: false,
@@ -111,9 +72,11 @@ export async function createAddress(
     }
 
     // Validate address details
-    const data = validateAddress(req.body);
+    const result = createAddressSchema.safeParse(
+      req.body,
+    );
 
-    if (!data) {
+    if (!result.success) {
       res.status(400).json({
         success: false,
         message: "Please provide valid address details",
@@ -121,12 +84,15 @@ export async function createAddress(
       return;
     }
 
-    // Check existing saved addresses
-    const existingCount = await Address.countDocuments({
-      userId,
-    });
+    const data = result.data;
 
-    // Create a new address
+    // Check existing saved addresses
+    const existingCount =
+      await Address.countDocuments({
+        userId,
+      });
+
+    // First address becomes the default
     const address = new Address({
       ...data,
       userId,
@@ -150,15 +116,30 @@ export async function createAddress(
   }
 }
 
+// ======================================
+// UPDATE ADDRESS
 // PATCH /api/addresses/:id
+// ======================================
+
 export async function updateAddress(
   req: AuthRequest,
   res: Response,
 ): Promise<void> {
   try {
+    if (!req.userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+      return;
+    }
+
     const id = req.params.id;
 
-    if (typeof id !== "string" || !mongoose.isValidObjectId(id)) {
+    if (
+      typeof id !== "string" ||
+      !mongoose.isValidObjectId(id)
+    ) {
       res.status(400).json({
         success: false,
         message: "Invalid address ID",
@@ -166,9 +147,12 @@ export async function updateAddress(
       return;
     }
 
-    const data = validateAddress(req.body);
+    // Validate address details
+    const result = updateAddressSchema.safeParse(
+      req.body,
+    );
 
-    if (!data) {
+    if (!result.success) {
       res.status(400).json({
         success: false,
         message: "Please provide valid address details",
@@ -176,12 +160,17 @@ export async function updateAddress(
       return;
     }
 
+    const data = result.data;
+
+    // Update only the authenticated user's address
     const address = await Address.findOneAndUpdate(
       {
         _id: id,
         userId: req.userId,
       },
-      { $set: data },
+      {
+        $set: data,
+      },
       {
         new: true,
         runValidators: true,
@@ -211,15 +200,30 @@ export async function updateAddress(
   }
 }
 
+// ======================================
+// DELETE ADDRESS
 // DELETE /api/addresses/:id
+// ======================================
+
 export async function deleteAddress(
   req: AuthRequest,
   res: Response,
 ): Promise<void> {
   try {
+    if (!req.userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+      return;
+    }
+
     const id = req.params.id;
 
-    if (typeof id !== "string" || !mongoose.isValidObjectId(id)) {
+    if (
+      typeof id !== "string" ||
+      !mongoose.isValidObjectId(id)
+    ) {
       res.status(400).json({
         success: false,
         message: "Invalid address ID",
@@ -240,19 +244,32 @@ export async function deleteAddress(
       return;
     }
 
+    // Preserve existing default-address behavior
     if (address.isDefault) {
       const replacement = await Address.findOne({
         userId: req.userId,
-        _id: { $ne: id },
-      }).sort({ createdAt: -1 });
 
-      // Remove the current default before assigning another.
+        _id: {
+          $ne: id,
+        },
+      }).sort({
+        createdAt: -1,
+      });
+
+      // Remove the current default first
       await address.deleteOne();
 
       if (replacement) {
         await Address.updateOne(
-          { _id: replacement._id, userId: req.userId },
-          { $set: { isDefault: true } },
+          {
+            _id: replacement._id,
+            userId: req.userId,
+          },
+          {
+            $set: {
+              isDefault: true,
+            },
+          },
         );
       }
     } else {
@@ -273,15 +290,30 @@ export async function deleteAddress(
   }
 }
 
+// ======================================
+// SET DEFAULT ADDRESS
 // PATCH /api/addresses/:id/default
+// ======================================
+
 export async function setDefaultAddress(
   req: AuthRequest,
   res: Response,
 ): Promise<void> {
   try {
+    if (!req.userId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+      return;
+    }
+
     const id = req.params.id;
 
-    if (typeof id !== "string" || !mongoose.isValidObjectId(id)) {
+    if (
+      typeof id !== "string" ||
+      !mongoose.isValidObjectId(id)
+    ) {
       res.status(400).json({
         success: false,
         message: "Invalid address ID",
@@ -303,12 +335,22 @@ export async function setDefaultAddress(
     }
 
     if (!address.isDefault) {
+      // Remove the previous default
       await Address.updateMany(
-        { userId: req.userId, isDefault: true },
-        { $set: { isDefault: false } },
+        {
+          userId: req.userId,
+          isDefault: true,
+        },
+        {
+          $set: {
+            isDefault: false,
+          },
+        },
       );
 
+      // Assign the new default
       address.isDefault = true;
+
       await address.save();
     }
 

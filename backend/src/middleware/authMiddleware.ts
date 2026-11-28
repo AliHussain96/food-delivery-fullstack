@@ -1,108 +1,272 @@
-import { Request, Response, NextFunction } from "express";
-import jwt, { JwtPayload } from "jsonwebtoken";
-import mongoose from "mongoose";
+import type {
+  Request,
+  Response,
+  NextFunction,
+} from "express";
 
-import User, { type UserRole } from "../models/User";
+import jwt from "jsonwebtoken";
 
-export interface AuthRequest extends Request {
+import User, {
+  type UserRole,
+} from "../models/User";
+
+// ======================================
+// JWT VERIFICATION
+// ======================================
+
+import {
+  verifyAuthToken,
+} from "../utils/jwtUtils";
+
+// ======================================
+// COOKIE CONFIGURATION
+// ======================================
+
+import {
+  AUTH_COOKIE_NAME,
+} from "../config/cookieConfig";
+
+// ======================================
+// AUTHENTICATED REQUEST INTERFACE
+// ======================================
+
+export interface AuthRequest
+  extends Request {
   userId?: string;
+
   userRole?: UserRole;
 }
 
-// Verify authentication
+// ======================================
+// AUTHENTICATED USER INTERFACE
+// ======================================
+
+interface AuthenticatedUser {
+  userId: string;
+
+  userRole: UserRole;
+}
+
+// ======================================
+// RESOLVE AUTHENTICATED USER
+// ======================================
+
+async function resolveAuthenticatedUser(
+  token: string,
+): Promise<AuthenticatedUser | null> {
+  // Verify JWT signature, algorithm,
+  // expiration and required claims.
+
+  const decoded = verifyAuthToken(token);
+
+  // Retrieve current user and role.
+
+  const user = await User.findById(
+    decoded.userId,
+  ).select("_id role");
+
+  if (!user) {
+    return null;
+  }
+
+  return {
+    userId: String(user._id),
+
+    userRole: user.role,
+  };
+}
+
+// ======================================
+// MANDATORY AUTHENTICATION
+// ======================================
+
 export async function protect(
   req: AuthRequest,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> {
   try {
-    const token = req.cookies?.foodnest_token;
+    const token =
+      req.cookies?.[AUTH_COOKIE_NAME];
 
-    if (!token || typeof token !== "string") {
-      res.status(401).json({
-        success: false,
-        message: "Please login first",
-      });
-      return;
-    }
-
-    const secret = process.env.JWT_SECRET;
-
-    if (!secret) {
-      throw new Error("JWT_SECRET is not configured");
-    }
-
-    const decoded = jwt.verify(
-      token,
-      secret
-    ) as JwtPayload;
+    // Reject missing authentication cookie
 
     if (
-      typeof decoded.userId !== "string" ||
-      !mongoose.isValidObjectId(decoded.userId)
+      !token ||
+      typeof token !== "string"
     ) {
       res.status(401).json({
         success: false,
-        message: "Invalid authentication token",
+
+        message: "Please login first",
       });
+
       return;
     }
 
-    const user = await User.findById(decoded.userId);
+    // Verify token and retrieve user
+
+    const user =
+      await resolveAuthenticatedUser(token);
 
     if (!user) {
       res.status(401).json({
         success: false,
+
         message: "User no longer exists",
       });
+
       return;
     }
 
-    req.userId = user.id;
-    req.userRole = user.role;
+    // Attach verified identity to request
+
+    req.userId = user.userId;
+
+    req.userRole = user.userRole;
 
     next();
   } catch (error) {
-    if (error instanceof jwt.JsonWebTokenError) {
+    // Handle invalid or expired JWT
+
+    if (
+      error instanceof jwt.JsonWebTokenError
+    ) {
       res.status(401).json({
         success: false,
-        message: "Invalid or expired session",
+
+        message:
+          "Invalid or expired session",
       });
+
       return;
     }
 
-    console.error("Authentication error:", error);
+    console.error(
+      "Authentication error:",
+      error,
+    );
 
     res.status(500).json({
       success: false,
+
       message: "Authentication failed",
     });
   }
 }
 
-// Reusable role-based authorization
+// ======================================
+// OPTIONAL AUTHENTICATION
+// ======================================
+
+export async function optionalAuth(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  // Do not retain an unverified identity.
+
+  delete req.userId;
+
+  delete req.userRole;
+
+  try {
+    const token =
+      req.cookies?.[AUTH_COOKIE_NAME];
+
+    // Continue without authentication
+    // when no cookie is available.
+
+    if (
+      !token ||
+      typeof token !== "string"
+    ) {
+      next();
+
+      return;
+    }
+
+    // Attempt to authenticate the user.
+
+    const user =
+      await resolveAuthenticatedUser(token);
+
+    if (user) {
+      req.userId = user.userId;
+
+      req.userRole = user.userRole;
+    }
+
+    next();
+  } catch (error) {
+    // Continue anonymously for invalid
+    // or expired authentication tokens.
+
+    if (
+      error instanceof jwt.JsonWebTokenError
+    ) {
+      next();
+
+      return;
+    }
+
+    // Do not silently ignore database
+    // or server configuration failures.
+
+    console.error(
+      "Optional authentication error:",
+      error,
+    );
+
+    res.status(500).json({
+      success: false,
+
+      message: "Authentication failed",
+    });
+  }
+}
+
+// ======================================
+// ROLE-BASED AUTHORIZATION
+// ======================================
+
 export function authorizeRoles(
   ...allowedRoles: UserRole[]
 ) {
   return (
     req: AuthRequest,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
   ): void => {
-    if (!req.userId || !req.userRole) {
+    // Authentication must be completed
+    // before role authorization.
+
+    if (
+      !req.userId ||
+      !req.userRole
+    ) {
       res.status(401).json({
         success: false,
-        message: "Authentication required",
+
+        message:
+          "Authentication required",
       });
+
       return;
     }
 
-    if (!allowedRoles.includes(req.userRole)) {
+    // Verify permitted role.
+
+    if (
+      !allowedRoles.includes(req.userRole)
+    ) {
       res.status(403).json({
         success: false,
+
         message:
           "You do not have permission to access this resource",
       });
+
       return;
     }
 
@@ -110,21 +274,41 @@ export function authorizeRoles(
   };
 }
 
-// Admin authorization
-export const adminOnly = authorizeRoles("admin");
+// ======================================
+// ADMIN AUTHORIZATION
+// ======================================
 
-// Restaurant owner authorization
+export const adminOnly =
+  authorizeRoles("admin");
+
+// ======================================
+// RESTAURANT OWNER AUTHORIZATION
+// ======================================
+
 export const restaurantOwnerOnly =
   authorizeRoles("restaurant_owner");
 
-// Existing restaurant management access
-export const restaurantManagementAccess =
-  authorizeRoles("restaurant_owner", "admin");
+// ======================================
+// RESTAURANT MANAGEMENT AUTHORIZATION
+// ======================================
 
-// Delivery partner authorization
+export const restaurantManagementAccess =
+  authorizeRoles(
+    "restaurant_owner",
+    "admin",
+  );
+
+// ======================================
+// DELIVERY PARTNER AUTHORIZATION
+// ======================================
+
 export const deliveryPartnerOnly =
   authorizeRoles("delivery_partner");
 
-// Customer authorization
+// ======================================
+// CUSTOMER AUTHORIZATION
+// ======================================
+
 export const customerOnly =
   authorizeRoles("customer");
+  

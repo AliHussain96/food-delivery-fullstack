@@ -1,26 +1,32 @@
-
-import {
+import type {
   Request,
   Response,
   NextFunction,
 } from "express";
 
+import {
+  isTrustedOrigin,
+} from "../config/corsConfig";
+
+// ======================================
+// REQUIRE TRUSTED REQUEST ORIGIN
+// ======================================
+
 export function requireTrustedOrigin(
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): void {
-  const allowedOrigin =
-    process.env.FRONTEND_URL || "http://localhost:3000";
-
   const origin = req.get("origin");
 
-  // Require a trusted browser request origin
-  if (!origin || origin !== allowedOrigin) {
+  if (!isTrustedOrigin(origin)) {
     res.status(403).json({
       success: false,
-      message: "Request origin is not allowed",
+
+      message:
+        "Request origin is not allowed",
     });
+
     return;
   }
 

@@ -1,12 +1,6 @@
-
 "use client";
 
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useState,
-} from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -30,6 +24,8 @@ import type {
   UpdateMenuItemInput,
 } from "@/types/management";
 
+import OptimizedImage from "@/components/OptimizedImage";
+
 function AdminMenuContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -38,7 +34,21 @@ function AdminMenuContent() {
 
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [items, setItems] = useState<MenuItem[]>([]);
-  const [selectedRestaurant, setSelectedRestaurant] = useState("");
+  const restaurantIdFromUrl = searchParams.get("restaurantId") || "";
+
+  const [selectedRestaurant, setSelectedRestaurant] =
+    useState(restaurantIdFromUrl);
+
+  const [previousRestaurantId, setPreviousRestaurantId] =
+    useState(restaurantIdFromUrl);
+
+  if (previousRestaurantId !== restaurantIdFromUrl) {
+    setPreviousRestaurantId(restaurantIdFromUrl);
+
+    if (restaurantIdFromUrl) {
+      setSelectedRestaurant(restaurantIdFromUrl);
+    }
+  }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<MenuItem | null>(null);
@@ -60,9 +70,7 @@ function AdminMenuContent() {
       setRestaurants(restaurantData);
       setItems(menuData);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load menu data"
-      );
+      setError(err instanceof Error ? err.message : "Failed to load menu data");
     } finally {
       setLoading(false);
     }
@@ -76,101 +84,98 @@ function AdminMenuContent() {
       return;
     }
 
-    void loadData();
-  }, [authLoading, isAdmin, user, router, loadData]);
+    let active = true;
 
-  useEffect(() => {
-    const restaurantId = searchParams.get("restaurantId");
+    Promise.all([getRestaurants(), getMenuItems()])
+      .then(([restaurantData, menuData]) => {
+        if (!active) return;
 
-    if (restaurantId) {
-      setSelectedRestaurant(restaurantId);
-    }
-  }, [searchParams]);
+        setRestaurants(restaurantData);
+        setItems(menuData);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load menu data",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authLoading, isAdmin, user, router]);
+
+  // useEffect(() => {
+  //   const restaurantId = searchParams.get("restaurantId");
+
+  //   if (restaurantId) {
+  //     setSelectedRestaurant(restaurantId);
+  //   }
+  // }, [searchParams]);
 
   const filteredItems = items.filter(
-    (item) => item.restaurantId === selectedRestaurant
+    (item) => item.restaurantId === selectedRestaurant,
   );
 
-  async function handleSave(
-  data:
-    | CreateMenuItemInput
-    | UpdateMenuItemInput,
-) {
-  if (editing) {
-    // Update existing menu item
-    await updateMenuItem(
-      editing._id,
-      data,
-    );
-  } else {
-    // Validate selected restaurant
-    if (!selectedRestaurant) {
-      throw new Error(
-        "Please select a restaurant first",
-      );
-    }
+  async function handleSave(data: CreateMenuItemInput | UpdateMenuItemInput) {
+    if (editing) {
+      // Update existing menu item
+      await updateMenuItem(editing._id, data);
+    } else {
+      // Validate selected restaurant
+      if (!selectedRestaurant) {
+        throw new Error("Please select a restaurant first");
+      }
 
-    // Validate required creation fields
-    if (
-      typeof data.name !== "string" ||
-      typeof data.description !== "string" ||
-      typeof data.price !== "number" ||
-      !Number.isFinite(data.price) ||
-      data.price < 0 ||
-      typeof data.category !== "string" ||
-      typeof data.isAvailable !== "boolean"
-    ) {
-      throw new Error(
-        "Missing or invalid menu item fields",
-      );
-    }
+      // Validate required creation fields
+      if (
+        typeof data.name !== "string" ||
+        typeof data.description !== "string" ||
+        typeof data.price !== "number" ||
+        !Number.isFinite(data.price) ||
+        data.price < 0 ||
+        typeof data.category !== "string" ||
+        typeof data.isAvailable !== "boolean"
+      ) {
+        throw new Error("Missing or invalid menu item fields");
+      }
 
-    const menuFields = {
-      name: data.name,
-      description: data.description,
-      price: data.price,
-      category: data.category,
-      isAvailable: data.isAvailable,
-    };
+      const menuFields = {
+        name: data.name,
+        description: data.description,
+        price: data.price,
+        category: data.category,
+        isAvailable: data.isAvailable,
+      };
 
-    // Create with uploaded image
-    if (
-      typeof data.imageId === "string" &&
-      data.imageId.trim()
-    ) {
-      await createMenuItem(
-        selectedRestaurant,
-        {
+      // Create with uploaded image
+      if (typeof data.imageId === "string" && data.imageId.trim()) {
+        await createMenuItem(selectedRestaurant, {
           ...menuFields,
           imageId: data.imageId,
-        },
-      );
-    }
+        });
+      }
 
-    // Create with external image URL
-    else if (
-      typeof data.image === "string" &&
-      data.image.trim()
-    ) {
-      await createMenuItem(
-        selectedRestaurant,
-        {
+      // Create with external image URL
+      else if (typeof data.image === "string" && data.image.trim()) {
+        await createMenuItem(selectedRestaurant, {
           ...menuFields,
           image: data.image,
-        },
-      );
-    } else {
-      throw new Error(
-        "Food item image is required",
-      );
+        });
+      } else {
+        throw new Error("Food item image is required");
+      }
     }
+
+    setEditing(null);
+    setShowForm(false);
+
+    await loadData();
   }
-
-  setEditing(null);
-  setShowForm(false);
-
-  await loadData();
-}
 
   async function handleDelete(item: MenuItem) {
     if (!window.confirm(`Delete "${item.name}"?`)) return;
@@ -182,39 +187,30 @@ function AdminMenuContent() {
       await deleteMenuItem(item._id);
       await loadData();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to delete item"
-      );
+      setError(err instanceof Error ? err.message : "Failed to delete item");
     } finally {
       setBusyId(null);
     }
   }
 
-  async function toggleAvailability(
-  item: MenuItem,
-) {
-  setBusyId(item._id);
-  setError("");
+  async function toggleAvailability(item: MenuItem) {
+    setBusyId(item._id);
+    setError("");
 
-  try {
-    await updateMenuItem(
-      item._id,
-      {
+    try {
+      await updateMenuItem(item._id, {
         isAvailable: !item.isAvailable,
-      },
-    );
+      });
 
-    await loadData();
-  } catch (err) {
-    setError(
-      err instanceof Error
-        ? err.message
-        : "Failed to update availability",
-    );
-  } finally {
-    setBusyId(null);
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update availability",
+      );
+    } finally {
+      setBusyId(null);
+    }
   }
-}
 
   if (authLoading || !isAdmin) {
     return (
@@ -279,10 +275,7 @@ function AdminMenuContent() {
             <option value="">Choose a restaurant</option>
 
             {restaurants.map((restaurant) => (
-              <option
-                key={restaurant._id}
-                value={restaurant._id}
-              >
+              <option key={restaurant._id} value={restaurant._id}>
                 {restaurant.name}
               </option>
             ))}
@@ -302,9 +295,7 @@ function AdminMenuContent() {
         )}
 
         {loading ? (
-          <p className="py-10 text-center text-gray-600">
-            Loading menu...
-          </p>
+          <p className="py-10 text-center text-gray-600">Loading menu...</p>
         ) : !selectedRestaurant ? (
           <p className="rounded-xl bg-white p-10 text-center text-gray-600">
             Select a restaurant to view its menu.
@@ -320,11 +311,14 @@ function AdminMenuContent() {
                 key={item._id}
                 className="overflow-hidden rounded-xl border bg-white shadow-sm"
               >
-                <img
-                  src={item.image}
-                  alt={item.name}
-                  className="h-44 w-full object-cover"
-                />
+                <div className="relative h-44 w-full overflow-hidden">
+                  <OptimizedImage
+                    src={item.image ?? ""}
+                    alt={item.name}
+                    sizes="(max-width: 767px) 100vw, (max-width: 1279px) 50vw, 33vw"
+                    className="object-cover"
+                  />
+                </div>
 
                 <div className="space-y-3 p-5">
                   <div className="flex items-start justify-between gap-2">
@@ -332,9 +326,7 @@ function AdminMenuContent() {
                       <h2 className="text-lg font-bold text-gray-900">
                         {item.name}
                       </h2>
-                      <p className="text-sm text-gray-500">
-                        {item.category}
-                      </p>
+                      <p className="text-sm text-gray-500">{item.category}</p>
                     </div>
 
                     <span
@@ -348,9 +340,7 @@ function AdminMenuContent() {
                     </span>
                   </div>
 
-                  <p className="text-sm text-gray-600">
-                    {item.description}
-                  </p>
+                  <p className="text-sm text-gray-600">{item.description}</p>
 
                   <p className="text-xl font-bold text-orange-600">
                     ₹{item.price.toFixed(2)}

@@ -1,5 +1,9 @@
 import { Router } from "express";
 
+// ======================================
+// AUTHENTICATION
+// ======================================
+
 import {
   protect,
 } from "../middleware/authMiddleware";
@@ -7,6 +11,27 @@ import {
 import {
   requireTrustedOrigin,
 } from "../middleware/requireTrustedOrigin";
+
+// ======================================
+// REQUEST VALIDATION
+// ======================================
+
+import {
+  validateRequest,
+} from "../middleware/validateRequest";
+
+import {
+  idParamsSchema,
+} from "../validators/paramSchemas";
+
+import {
+  emptyQuerySchema,
+  emptyBodySchema,
+} from "../validators/requestSchemas";
+
+// ======================================
+// NOTIFICATION CONTROLLERS
+// ======================================
 
 import {
   getNotifications,
@@ -17,26 +42,72 @@ import {
 
 const router = Router();
 
-// All notification routes require authentication
+// ======================================
+// GLOBAL AUTHENTICATION
+// ======================================
+
 router.use(protect);
 
-// Get notifications
-router.get("/", getNotifications);
+// ======================================
+// GET NOTIFICATIONS
+// ======================================
 
-// Get unread notification count
-router.get("/unread-count", getUnreadCount);
+router.get(
+  "/",
 
-// Mark all notifications as read
+  validateRequest({
+    query: emptyQuerySchema,
+  }),
+
+  getNotifications,
+);
+
+// ======================================
+// GET UNREAD NOTIFICATION COUNT
+// ======================================
+
+router.get(
+  "/unread-count",
+
+  validateRequest({
+    query: emptyQuerySchema,
+  }),
+
+  getUnreadCount,
+);
+
+// ======================================
+// MARK ALL NOTIFICATIONS AS READ
+// ======================================
+
 router.patch(
   "/read-all",
+
   requireTrustedOrigin,
+
+  validateRequest({
+    body: emptyBodySchema,
+    query: emptyQuerySchema,
+  }),
+
   markAllNotificationsAsRead,
 );
 
-// Mark individual notification as read
-router.patch(
+// ======================================
+// MARK INDIVIDUAL NOTIFICATION AS READ
+// ======================================
+
+router.patch<{ id: string }>(
   "/:id/read",
+
   requireTrustedOrigin,
+
+  validateRequest({
+    params: idParamsSchema,
+    body: emptyBodySchema,
+    query: emptyQuerySchema,
+  }),
+
   markNotificationAsRead,
 );
 

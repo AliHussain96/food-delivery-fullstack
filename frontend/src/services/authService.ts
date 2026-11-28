@@ -1,29 +1,58 @@
+// ======================================
+// AUTHENTICATED USER TYPE
+// ======================================
+
 export interface AuthUser {
   _id: string;
+
   name: string;
+
   email: string;
-  role: "customer" | "restaurant_owner" | "delivery_partner" | "admin";
+
+  role:
+    | "customer"
+    | "restaurant_owner"
+    | "delivery_partner"
+    | "admin";
 }
+
+// ======================================
+// AUTHENTICATION RESPONSE TYPE
+// ======================================
 
 interface AuthResponse {
   success: boolean;
+
   message?: string;
+
   data?: AuthUser;
 }
 
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
-).replace(/\/$/, "");
+// ======================================
+// API CONFIGURATION
+// ======================================
 
-// Request timeout
+const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:5000"
+).replace(/\/+$/, "");
+
+// ======================================
+// REQUEST TIMEOUT
+// ======================================
+
 const REQUEST_TIMEOUT = 15000;
 
-// Common fetch function
+// ======================================
+// COMMON AUTHENTICATION REQUEST
+// ======================================
+
 async function fetchWithTimeout(
   url: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
 ): Promise<Response> {
-  const controller = new AbortController();
+  const controller =
+    new AbortController();
 
   const timeout = setTimeout(() => {
     controller.abort();
@@ -32,28 +61,40 @@ async function fetchWithTimeout(
   try {
     const response = await fetch(url, {
       ...options,
+
+      credentials: "include",
+
+      cache: "no-store",
+
       signal: controller.signal,
     });
 
-    console.log(
-      `Auth API: ${response.status} ${response.statusText} - ${url}`
-    );
+    // Read the response within the
+    // configured timeout.
 
-    // Read the response body within the timeout as well
-    const body = await response.arrayBuffer();
+    const body =
+      await response.arrayBuffer();
 
     return new Response(
-      [204, 205, 304].includes(response.status) ? null : body,
+      [204, 205, 304].includes(
+        response.status,
+      )
+        ? null
+        : body,
+
       {
         status: response.status,
-        statusText: response.statusText,
+
+        statusText:
+          response.statusText,
+
         headers: response.headers,
-      }
+      },
     );
   } catch (error) {
     if (controller.signal.aborted) {
       throw new Error(
-        "Authentication request timed out. Please check your backend server."
+        "Authentication request timed out. Please check your backend server.",
       );
     }
 
@@ -63,108 +104,173 @@ async function fetchWithTimeout(
   }
 }
 
-// Common login and registration request
+// ======================================
+// PARSE AUTHENTICATION RESPONSE
+// ======================================
+
+async function parseAuthResponse(
+  response: Response,
+): Promise<AuthResponse> {
+  let result: unknown;
+
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error(
+      `Invalid authentication response (${response.status})`,
+    );
+  }
+
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("success" in result) ||
+    typeof result.success !== "boolean"
+  ) {
+    throw new Error(
+      "Invalid authentication response",
+    );
+  }
+
+  return result as AuthResponse;
+}
+
+// ======================================
+// COMMON LOGIN AND REGISTRATION
+// ======================================
+
 async function authRequest(
   endpoint: string,
-  body: Record<string, string>
+  body: Record<string, string>,
 ): Promise<AuthUser> {
-  const response = await fetchWithTimeout(
-    `${API_URL}/api/auth/${endpoint}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
+  const response =
+    await fetchWithTimeout(
+      `${API_URL}/api/auth/${endpoint}`,
+
+      {
+        method: "POST",
+
+        headers: {
+          "Content-Type":
+            "application/json",
+        },
+
+        body: JSON.stringify(body),
       },
-      credentials: "include",
-      body: JSON.stringify(body),
-    }
-  );
+    );
 
-  const result: AuthResponse = await response.json();
+  const result =
+    await parseAuthResponse(response);
 
-  if (!response.ok || !result.success || !result.data) {
+  if (
+    !response.ok ||
+    !result.success ||
+    !result.data
+  ) {
     throw new Error(
       result.message ||
-        `Authentication failed (${response.status})`
+        `Authentication failed (${response.status})`,
     );
   }
 
   return result.data;
 }
 
-// Register user
+// ======================================
+// REGISTER USER
+// ======================================
+
 export function registerUser(
   name: string,
   email: string,
-  password: string
+  password: string,
 ): Promise<AuthUser> {
   return authRequest("register", {
     name,
+
     email,
+
     password,
   });
 }
 
-// Login user
+// ======================================
+// LOGIN USER
+// ======================================
+
 export function loginUser(
   email: string,
-  password: string
+  password: string,
 ): Promise<AuthUser> {
   return authRequest("login", {
     email,
+
     password,
   });
 }
 
-// Get authenticated user
-export async function getCurrentUser(): Promise<AuthUser | null> {
-  const response = await fetchWithTimeout(
-    `${API_URL}/api/auth/me`,
-    {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-    }
-  );
+// ======================================
+// GET CURRENT AUTHENTICATED USER
+// ======================================
 
-  // No active authentication session
+export async function getCurrentUser():
+  Promise<AuthUser | null> {
+  const response =
+    await fetchWithTimeout(
+      `${API_URL}/api/auth/me`,
+
+      {
+        method: "GET",
+      },
+    );
+
+  // No valid authentication session.
+
   if (response.status === 401) {
     return null;
   }
 
-  if (!response.ok) {
-    const message =
-      `Authentication API Error: ${response.status} ${response.statusText}`;
+  const result =
+    await parseAuthResponse(response);
 
-    console.warn(message);
-
-    throw new Error(message);
-  }
-
-  const result: AuthResponse = await response.json();
-
-  if (!result.success) {
+  if (
+    !response.ok ||
+    !result.success
+  ) {
     throw new Error(
-      result.message || "Unable to check login status"
+      result.message ||
+        `Unable to check login status (${response.status})`,
     );
   }
 
   return result.data ?? null;
 }
 
-// Logout user
-export async function logoutUser(): Promise<void> {
-  const response = await fetchWithTimeout(
-    `${API_URL}/api/auth/logout`,
-    {
-      method: "POST",
-      credentials: "include",
-    }
-  );
+// ======================================
+// LOGOUT USER
+// ======================================
 
-  if (!response.ok) {
+export async function logoutUser():
+  Promise<void> {
+  const response =
+    await fetchWithTimeout(
+      `${API_URL}/api/auth/logout`,
+
+      {
+        method: "POST",
+      },
+    );
+
+  const result =
+    await parseAuthResponse(response);
+
+  if (
+    !response.ok ||
+    !result.success
+  ) {
     throw new Error(
-      `Logout failed (${response.status})`
+      result.message ||
+        `Logout failed (${response.status})`,
     );
   }
 }

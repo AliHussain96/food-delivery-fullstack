@@ -33,6 +33,21 @@ interface OrderSocketEvent {
 
 export default function OrderDetailsContent() {
   const params = useParams<{ id: string }>();
+  const { user, authLoading } = useAuth();
+
+  return (
+    <OrderDetailsView
+      key={JSON.stringify([
+        params.id,
+        user?._id,
+        authLoading,
+      ])}
+    />
+  );
+}
+
+function OrderDetailsView() {
+  const params = useParams<{ id: string }>();
   const router = useRouter();
 
   const orderId = params.id;
@@ -134,30 +149,56 @@ export default function OrderDetailsContent() {
 
   // Initial authentication and order loading
   useEffect(() => {
-    if (authLoading) return;
+  if (authLoading) return;
 
-    if (!userId) {
-      setOrder(null);
-      router.replace("/login");
-      return;
-    }
+  if (!userId) {
+    router.replace("/login");
+    return;
+  }
 
-    setOrder(null);
-    setLastUpdated(null);
+  if (!orderId) return;
 
-    void loadOrder(true);
+  const controller = new AbortController();
 
-    return () => {
-      requestRef.current?.abort();
-      requestRef.current = null;
-    };
-  }, [
-    authLoading,
-    userId,
-    orderId,
-    router,
-    loadOrder,
-  ]);
+  requestRef.current = controller;
+
+  getOrderById(orderId, controller.signal)
+    .then((data) => {
+      if (
+        controller.signal.aborted ||
+        requestRef.current !== controller
+      ) {
+        return;
+      }
+
+      setOrder(data);
+      setLastUpdated(new Date());
+    })
+    .catch((err: unknown) => {
+      if (controller.signal.aborted) return;
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to load order details"
+      );
+    })
+    .finally(() => {
+      if (
+        !controller.signal.aborted &&
+        requestRef.current === controller
+      ) {
+        setLoading(false);
+        setRefreshing(false);
+        requestRef.current = null;
+      }
+    });
+
+  return () => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+  };
+}, [authLoading, userId, orderId, router]);
 
   // Socket.IO real-time updates
   useEffect(() => {
@@ -206,9 +247,9 @@ export default function OrderDetailsContent() {
       handleReconnect
     );
 
-    if (socket.connected) {
-      handleReconnect();
-    }
+    // if (socket.connected) {
+    //   handleReconnect();
+    // }
 
     return () => {
       socket.off(

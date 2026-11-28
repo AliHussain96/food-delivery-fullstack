@@ -25,3 +25,11 @@ dist/
 .DS_Store
 Thumbs.db
 "@ | Set-Content .gitignore
+
+# Automated testing reports
+**/coverage/
+**/playwright-report/
+**/test-results/
+**/playwright/.cache/
+**/playwright/.auth/
+**/blob-report/

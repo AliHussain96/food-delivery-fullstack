@@ -111,8 +111,7 @@ export async function updateDeliveryOrderStatus(
     const orderId = req.params.orderId;
     const requestedStatus = req.body?.status;
 
-    const paymentCollected =
-      req.body?.paymentCollected === true;
+    const paymentCollected = req.body?.paymentCollected === true;
 
     // Validate authentication and order ID
     if (
@@ -147,8 +146,7 @@ export async function updateDeliveryOrderStatus(
 
     const now = new Date();
 
-    const isCompletingDelivery =
-      requestedStatus === "delivered";
+    const isCompletingDelivery = requestedStatus === "delivered";
 
     // Update order and payment status atomically
     const updatedOrder = await Order.findOneAndUpdate(
@@ -161,13 +159,11 @@ export async function updateDeliveryOrderStatus(
           {
             paymentMethod: "COD",
 
-            ...(isCompletingDelivery
-              ? {
-                  paymentStatus: paymentCollected
-                    ? { $in: ["pending", "paid"] }
-                    : "paid",
-                }
-              : {}),
+            paymentStatus: isCompletingDelivery
+              ? paymentCollected
+                ? { $in: ["pending", "paid"] }
+                : "paid"
+              : { $in: ["pending", "paid"] },
           },
           {
             paymentMethod: "RAZORPAY",
@@ -193,9 +189,7 @@ export async function updateDeliveryOrderStatus(
           statusHistory: {
             status: requestedStatus,
             updatedAt: now,
-            updatedBy: new mongoose.Types.ObjectId(
-              req.userId,
-            ),
+            updatedBy: new mongoose.Types.ObjectId(req.userId),
           },
         },
       },
@@ -239,8 +233,7 @@ export async function updateDeliveryOrderStatus(
 
       res.status(409).json({
         success: false,
-        message:
-          "Order status or payment does not allow this action",
+        message: "Order status or payment does not allow this action",
       });
       return;
     }

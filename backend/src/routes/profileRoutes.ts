@@ -1,8 +1,20 @@
-
 import { Router } from "express";
 
-import { protect } from "../middleware/authMiddleware";
-import { requireTrustedOrigin } from "../middleware/requireTrustedOrigin";
+import {
+  protect,
+} from "../middleware/authMiddleware";
+
+import {
+  requireTrustedOrigin,
+} from "../middleware/requireTrustedOrigin";
+
+import {
+  validateRequest,
+} from "../middleware/validateRequest";
+
+import {
+  updateProfileSchema,
+} from "../validators/profileSchemas";
 
 import {
   getProfile,
@@ -11,14 +23,36 @@ import {
 
 const router = Router();
 
+// ======================================
+// AUTHENTICATION
+// ======================================
+
 router.use(protect);
 
-router.get("/", getProfile);
+// ======================================
+// GET USER PROFILE
+// ======================================
+
+router.get(
+  "/",
+
+  getProfile,
+);
+
+// ======================================
+// UPDATE USER PROFILE
+// ======================================
 
 router.patch(
   "/",
+
   requireTrustedOrigin,
-  updateProfile
+
+  validateRequest({
+    body: updateProfileSchema,
+  }),
+
+  updateProfile,
 );
 
 export default router;

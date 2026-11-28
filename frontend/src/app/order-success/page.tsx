@@ -18,46 +18,86 @@ type OrderDetails = {
   items: { menuItemId: string; name: string; price: number; quantity: number }[];
   createdAt: string;
 };
-
 function OrderSuccessContent() {
   const params = useSearchParams();
   const orderId = params.get("orderId") || "";
-  const [order, setOrder] = useState<OrderDetails | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+
   const [refreshKey, setRefreshKey] = useState(0);
 
+  return (
+    <OrderSuccessDetails
+      key={JSON.stringify([orderId, refreshKey])}
+      orderId={orderId}
+      onRefresh={() => setRefreshKey((v) => v + 1)}
+    />
+  );
+}
+
+function OrderSuccessDetails({
+  orderId,
+  onRefresh,
+}: {
+  orderId: string;
+  onRefresh: () => void;
+}) {
+  const isValidOrderId = /^[a-f\d]{24}$/i.test(orderId);
+
+  const [order, setOrder] =
+    useState<OrderDetails | null>(null);
+
+  const [loading, setLoading] =
+    useState(isValidOrderId);
+
+  const [error, setError] = useState(
+    isValidOrderId ? "" : "Missing or invalid order ID."
+  );
+
   useEffect(() => {
-    if (!orderId || !/^[a-f\d]{24}$/i.test(orderId)) {
-      setError("Missing or invalid order ID.");
-      setLoading(false);
-      return;
-    }
+    if (!isValidOrderId) return;
+
     const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    fetch(`${API_URL}/api/orders/${encodeURIComponent(orderId)}`, {
-      credentials: "include",
-      cache: "no-store",
-      signal: controller.signal,
-    })
+
+    fetch(
+      `${API_URL}/api/orders/${encodeURIComponent(orderId)}`,
+      {
+        credentials: "include",
+        cache: "no-store",
+        signal: controller.signal,
+      }
+    )
       .then(async (response) => {
         const result = await response.json();
+
         if (!response.ok || !result.success || !result.data) {
-          throw new Error(result.message || "Unable to load order details.");
+          throw new Error(
+            result.message || "Unable to load order details."
+          );
         }
+
         return result.data as OrderDetails;
       })
-      .then((data) => setOrder(data))
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setOrder(data);
+        }
+      })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : "Unable to load order details.");
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load order details."
+        );
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       });
+
     return () => controller.abort();
-  }, [orderId, refreshKey]);
+  }, [orderId, isValidOrderId]);
 
   const isOnline = order?.paymentMethod === "RAZORPAY";
   const isPaid = isOnline && order?.paymentStatus === "paid";
@@ -74,7 +114,7 @@ function OrderSuccessContent() {
           <div role="alert" className="space-y-4 text-center">
             <h1 className="text-2xl font-bold text-red-700">Unable to load order</h1>
             <p className="text-gray-700">{error}</p>
-            <button type="button" onClick={() => setRefreshKey((v) => v + 1)} className="rounded-lg bg-orange-500 px-5 py-2 font-semibold text-white">Try Again</button>
+            <button type="button" onClick={onRefresh} className="rounded-lg bg-orange-500 px-5 py-2 font-semibold text-white">Try Again</button>
           </div>
         ) : order ? (
           <>
@@ -121,7 +161,7 @@ function OrderSuccessContent() {
 
             <div className="mt-8 flex flex-wrap justify-center gap-3">
               {isPending && (
-                <button type="button" onClick={() => setRefreshKey((v) => v + 1)} className="rounded-lg bg-orange-500 px-5 py-3 font-semibold text-white">Check Payment Status</button>
+                <button type="button" onClick={onRefresh} className="rounded-lg bg-orange-500 px-5 py-3 font-semibold text-white">Check Payment Status</button>
               )}
               <Link href={`/orders/${encodeURIComponent(order._id)}`} className="rounded-lg border border-orange-400 px-5 py-3 font-semibold text-orange-700">View Order</Link>
               <Link href="/restaurants" className="rounded-lg bg-gray-900 px-5 py-3 font-semibold text-white">Browse Restaurants</Link>

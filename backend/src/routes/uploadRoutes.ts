@@ -1,14 +1,21 @@
-import {
-  Router,
-  type Request,
-  type Response,
-  type NextFunction,
-} from "express";
+import { Router } from "express";
+
+// ======================================
+// AUTHENTICATION AND AUTHORIZATION
+// ======================================
 
 import {
   protect,
   restaurantManagementAccess,
 } from "../middleware/authMiddleware";
+
+import {
+  requireTrustedOrigin,
+} from "../middleware/requireTrustedOrigin";
+
+// ======================================
+// IMAGE UPLOAD MIDDLEWARE
+// ======================================
 
 import {
   uploadSingleImage,
@@ -18,6 +25,23 @@ import {
   uploadRateLimit,
 } from "../middleware/uploadRateLimit";
 
+// ======================================
+// REQUEST VALIDATION
+// ======================================
+
+import {
+  validateRequest,
+} from "../middleware/validateRequest";
+
+import {
+  emptyQuerySchema,
+  uploadFieldsSchema,
+} from "../validators/requestSchemas";
+
+// ======================================
+// UPLOAD CONTROLLERS
+// ======================================
+
 import {
   uploadRestaurantImage,
   uploadMenuItemImage,
@@ -25,50 +49,54 @@ import {
 
 const router = Router();
 
-// Protect cookie-authenticated upload requests
-// against requests from untrusted browser origins.
-function requireUploadOrigin(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): void {
-  const trustedOrigin =
-    process.env.FRONTEND_URL ||
-    "http://localhost:3000";
+// ======================================
+// SHARED SECURITY MIDDLEWARE
+// ======================================
 
-  const origin = req.get("origin");
-
-  if (origin !== trustedOrigin) {
-    res.status(403).json({
-      success: false,
-      message: "Untrusted request origin",
-    });
-
-    return;
-  }
-
-  next();
-}
-
-// Shared security middleware
 router.use(
   protect,
   restaurantManagementAccess,
-  requireUploadOrigin,
+  requireTrustedOrigin,
   uploadRateLimit,
 );
 
-// Upload restaurant image
+// ======================================
+// RESTAURANT IMAGE UPLOAD
+// ======================================
+
 router.post(
   "/restaurant",
+
+  validateRequest({
+    query: emptyQuerySchema,
+  }),
+
   uploadSingleImage,
+
+  validateRequest({
+    body: uploadFieldsSchema,
+  }),
+
   uploadRestaurantImage,
 );
 
-// Upload menu item image
+// ======================================
+// MENU ITEM IMAGE UPLOAD
+// ======================================
+
 router.post(
   "/menu-item",
+
+  validateRequest({
+    query: emptyQuerySchema,
+  }),
+
   uploadSingleImage,
+
+  validateRequest({
+    body: uploadFieldsSchema,
+  }),
+
   uploadMenuItemImage,
 );
 

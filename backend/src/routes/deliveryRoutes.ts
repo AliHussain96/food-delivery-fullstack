@@ -2,12 +2,17 @@ import { Router } from "express";
 
 import {
   protect,
+  customerOnly,
   deliveryPartnerOnly,
 } from "../middleware/authMiddleware";
 
 import {
   requireTrustedOrigin,
 } from "../middleware/requireTrustedOrigin";
+
+import {
+  validateRequest,
+} from "../middleware/validateRequest";
 
 import {
   checkDeliveryAvailability,
@@ -19,17 +24,30 @@ import {
   updateDeliveryOrderStatus,
 } from "../controllers/deliveryPartnerController";
 
+import {
+  orderIdParamsSchema,
+} from "../validators/paramSchemas";
+
+import {
+  checkDeliveryAvailabilitySchema,
+  updateDeliveryOrderStatusSchema,
+} from "../validators/deliverySchemas";
+
 const router = Router();
 
-// Existing delivery availability route
+// Check delivery availability
 router.post(
   "/check",
   protect,
+  customerOnly,
   requireTrustedOrigin,
+  validateRequest({
+    body: checkDeliveryAvailabilitySchema,
+  }),
   checkDeliveryAvailability,
 );
 
-// Delivery partner assigned orders
+// Get assigned delivery orders
 router.get(
   "/orders",
   protect,
@@ -37,20 +55,27 @@ router.get(
   getDeliveryOrders,
 );
 
-// Individual delivery order
-router.get(
+// Get individual delivery order
+router.get<{ orderId: string }>(
   "/orders/:orderId",
   protect,
   deliveryPartnerOnly,
+  validateRequest({
+    params: orderIdParamsSchema,
+  }),
   getDeliveryOrderById,
 );
 
 // Update delivery status
-router.patch(
+router.patch<{ orderId: string }>(
   "/orders/:orderId/status",
   protect,
   deliveryPartnerOnly,
   requireTrustedOrigin,
+  validateRequest({
+    params: orderIdParamsSchema,
+    body: updateDeliveryOrderStatusSchema,
+  }),
   updateDeliveryOrderStatus,
 );
 

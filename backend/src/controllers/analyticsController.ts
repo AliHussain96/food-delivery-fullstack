@@ -1,6 +1,16 @@
-
 import type { Request, Response } from "express";
-import Order from "../models/Orders";
+
+import Order, {
+  type OrderStatus,
+} from "../models/Orders";
+
+import logger from "../config/logger";
+
+interface StatusAggregate {
+  _id: OrderStatus;
+  count: number;
+  revenue: number;
+}
 
 interface DailyOrderAggregate {
   _id: string;
@@ -12,14 +22,9 @@ interface DailyRevenueAggregate {
   revenue: number;
 }
 
-interface RevenueAggregate {
-  _id: null;
-  totalRevenue: number;
-}
-
 export const getDashboardAnalytics = async (
   _req: Request,
-  res: Response
+  res: Response,
 ): Promise<void> => {
   try {
     const now = new Date();
@@ -28,57 +33,57 @@ export const getDashboardAnalytics = async (
       Date.UTC(
         now.getUTCFullYear(),
         now.getUTCMonth(),
-        now.getUTCDate()
-      )
+        now.getUTCDate(),
+      ),
     );
 
     const startDate = new Date(todayUTC);
-    startDate.setUTCDate(startDate.getUTCDate() - 6);
+
+    startDate.setUTCDate(
+      startDate.getUTCDate() - 6,
+    );
 
     const endDate = new Date(todayUTC);
-    endDate.setUTCDate(endDate.getUTCDate() + 1);
+
+    endDate.setUTCDate(
+      endDate.getUTCDate() + 1,
+    );
 
     const [
-      totalOrders,
-      pendingOrders,
-      confirmedOrders,
-      preparingOrders,
-      deliveredOrders,
-      cancelledOrders,
-      revenueResult,
+      statusResult,
       dailyOrderResult,
       dailyRevenueResult,
     ] = await Promise.all([
-      Order.countDocuments(),
-
-      Order.countDocuments({ status: "pending" }),
-
-      Order.countDocuments({ status: "confirmed" }),
-
-      Order.countDocuments({ status: "preparing" }),
-
-      Order.countDocuments({ status: "delivered" }),
-
-      Order.countDocuments({ status: "cancelled" }),
-
-      // Total value of delivered orders
-      Order.aggregate<RevenueAggregate>([
-        {
-          $match: {
-            status: "delivered",
-          },
-        },
+      // Calculate all order status counts
+      // and delivered order revenue
+      Order.aggregate<StatusAggregate>([
         {
           $group: {
-            _id: null,
-            totalRevenue: {
-              $sum: "$totalAmount",
+            _id: "$status",
+
+            count: {
+              $sum: 1,
+            },
+
+            revenue: {
+              $sum: {
+                $cond: [
+                  {
+                    $eq: [
+                      "$status",
+                      "delivered",
+                    ],
+                  },
+                  "$totalAmount",
+                  0,
+                ],
+              },
             },
           },
         },
       ]),
 
-      // Orders placed during the last seven UTC days
+      // Daily orders
       Order.aggregate<DailyOrderAggregate>([
         {
           $match: {
@@ -97,23 +102,20 @@ export const getDashboardAnalytics = async (
                 timezone: "UTC",
               },
             },
+
             orders: {
               $sum: 1,
             },
           },
         },
-        {
-          $sort: {
-            _id: 1,
-          },
-        },
       ]),
 
-      // Delivered orders grouped by delivery date
+      // Daily delivered order revenue
       Order.aggregate<DailyRevenueAggregate>([
         {
           $match: {
             status: "delivered",
+
             updatedAt: {
               $gte: startDate,
               $lt: endDate,
@@ -129,21 +131,50 @@ export const getDashboardAnalytics = async (
                 timezone: "UTC",
               },
             },
+
             revenue: {
               $sum: "$totalAmount",
             },
           },
         },
-        {
-          $sort: {
-            _id: 1,
-          },
-        },
       ]),
     ]);
 
+    const statusMap = new Map(
+      statusResult.map((item) => [
+        item._id,
+        item,
+      ]),
+    );
+
+    const totalOrders = statusResult.reduce(
+      (total, item) => total + item.count,
+      0,
+    );
+
+    const pendingOrders =
+      statusMap.get("pending")?.count ?? 0;
+
+    const confirmedOrders =
+      statusMap.get("confirmed")?.count ?? 0;
+
+    const preparingOrders =
+      statusMap.get("preparing")?.count ?? 0;
+
+    const readyForPickupOrders =
+      statusMap.get("ready_for_pickup")?.count ?? 0;
+
+    const outForDeliveryOrders =
+      statusMap.get("out_for_delivery")?.count ?? 0;
+
+    const deliveredOrders =
+      statusMap.get("delivered")?.count ?? 0;
+
+    const cancelledOrders =
+      statusMap.get("cancelled")?.count ?? 0;
+
     const totalRevenue =
-      revenueResult[0]?.totalRevenue ?? 0;
+      statusMap.get("delivered")?.revenue ?? 0;
 
     const deliveryRate =
       totalOrders > 0
@@ -151,7 +182,7 @@ export const getDashboardAnalytics = async (
             (
               (deliveredOrders / totalOrders) *
               100
-            ).toFixed(2)
+            ).toFixed(2),
           )
         : 0;
 
@@ -160,7 +191,7 @@ export const getDashboardAnalytics = async (
         ? Number(
             (
               totalRevenue / deliveredOrders
-            ).toFixed(2)
+            ).toFixed(2),
           )
         : 0;
 
@@ -168,26 +199,27 @@ export const getDashboardAnalytics = async (
       dailyOrderResult.map((item) => [
         item._id,
         item.orders,
-      ])
+      ]),
     );
 
     const dailyRevenueMap = new Map(
       dailyRevenueResult.map((item) => [
         item._id,
         item.revenue,
-      ])
+      ]),
     );
 
     const dates = Array.from(
       { length: 7 },
       (_, index) => {
         const date = new Date(startDate);
+
         date.setUTCDate(
-          startDate.getUTCDate() + index
+          startDate.getUTCDate() + index,
         );
 
         return date.toISOString().slice(0, 10);
-      }
+      },
     );
 
     const dailyOrders = dates.map((date) => ({
@@ -202,12 +234,15 @@ export const getDashboardAnalytics = async (
 
     res.status(200).json({
       success: true,
+
       data: {
         totalOrders,
         totalRevenue,
         pendingOrders,
         confirmedOrders,
         preparingOrders,
+        readyForPickupOrders,
+        outForDeliveryOrders,
         deliveredOrders,
         cancelledOrders,
         dailyOrders,
@@ -217,9 +252,14 @@ export const getDashboardAnalytics = async (
       },
     });
   } catch (error) {
-    console.error(
-      "Dashboard analytics error:",
-      error
+    logger.error(
+      {
+        errorName:
+          error instanceof Error
+            ? error.name
+            : "UnknownError",
+      },
+      "Dashboard analytics failed",
     );
 
     res.status(500).json({

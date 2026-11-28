@@ -4,11 +4,11 @@ import type { Restaurant } from "@/types/restaurant";
 
 import FavoriteButton from "@/components/FavoriteButton";
 
+import OptimizedImage from "@/components/OptimizedImage";
+
 interface RestaurantCardProps {
   restaurant: Restaurant;
-  onFavoriteRemoved?: (
-    restaurantId: string
-  ) => void;
+  onFavoriteRemoved?: (restaurantId: string) => void;
 }
 
 // Format menu prices
@@ -32,27 +32,24 @@ export default function RestaurantCard({
 
   return (
     <article className="group relative overflow-hidden rounded-3xl border border-orange-100 bg-white shadow-sm transition-all duration-300 hover:-translate-y-2 hover:shadow-2xl">
-
       {/* Restaurant image */}
       <div className="relative h-56 overflow-hidden bg-orange-50">
-
         <Link
           href={`/restaurants/${restaurant._id}`}
           className="block h-full w-full"
           aria-label={`View ${restaurant.name}`}
         >
-          <img
+          <OptimizedImage
             src={restaurant.image}
             alt={restaurant.name}
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
+            sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
+            className="object-cover transition-transform duration-500 group-hover:scale-110"
           />
         </Link>
 
         {/* Rating */}
         <div className="absolute left-4 top-4 rounded-full bg-white/95 px-3 py-1.5 text-sm shadow">
-
           <div className="flex items-center gap-2">
-
             <span className="font-bold text-green-700">
               ⭐ {restaurant.rating ?? 0}
             </span>
@@ -60,34 +57,26 @@ export default function RestaurantCard({
             <span className="text-xs font-medium text-gray-600">
               ({restaurant.totalReviews ?? 0} reviews)
             </span>
-
           </div>
-
         </div>
 
         {/* Favorite button */}
         <div className="absolute right-4 top-4 z-10">
-
           <FavoriteButton
             restaurantId={restaurant._id}
             onRemoved={onFavoriteRemoved}
           />
-
         </div>
 
         {/* Explore menu */}
         <div className="pointer-events-none absolute bottom-4 right-4 rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold text-orange-600 shadow">
           Explore Menu
         </div>
-
       </div>
 
       {/* Restaurant details */}
       <div className="p-6">
-
-        <Link
-          href={`/restaurants/${restaurant._id}`}
-        >
+        <Link href={`/restaurants/${restaurant._id}`}>
           <h2 className="text-2xl font-bold text-gray-900 transition-colors group-hover:text-orange-600">
             {restaurant.name}
           </h2>
@@ -105,25 +94,19 @@ export default function RestaurantCard({
         </p>
 
         {/* Step 35: Menu statistics */}
-        {(hasStartingPrice ||
-          restaurant.availableMenuItems !== undefined) && (
+        {(hasStartingPrice || restaurant.availableMenuItems !== undefined) && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-orange-50 px-4 py-3">
-
             {/* Starting price */}
             {typeof restaurant.startingPrice === "number" &&
               Number.isFinite(restaurant.startingPrice) && (
                 <div>
-
                   <p className="text-xs font-medium text-gray-500">
                     Starting from
                   </p>
 
                   <p className="mt-1 text-lg font-bold text-orange-600">
-                    {formatPrice(
-                      restaurant.startingPrice,
-                    )}
+                    {formatPrice(restaurant.startingPrice)}
                   </p>
-
                 </div>
               )}
 
@@ -131,13 +114,10 @@ export default function RestaurantCard({
             {typeof restaurant.availableMenuItems === "number" &&
               restaurant.availableMenuItems > 0 && (
                 <span className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 shadow-sm">
-
                   {restaurant.availableMenuItems}{" "}
-
                   {restaurant.availableMenuItems === 1
                     ? "item available"
                     : "items available"}
-
                 </span>
               )}
 
@@ -147,21 +127,15 @@ export default function RestaurantCard({
                 No menu items currently available
               </p>
             )}
-
           </div>
         )}
 
         {/* Delivery time and navigation */}
         <div className="mt-5 flex items-center justify-between border-t border-gray-100 pt-4">
-
           <span className="flex items-center gap-2 text-sm font-medium text-gray-600">
-
-            <span className="text-orange-500">
-              ◷
-            </span>
+            <span className="text-orange-500">◷</span>
 
             {restaurant.deliveryTime}
-
           </span>
 
           <Link
@@ -171,11 +145,8 @@ export default function RestaurantCard({
           >
             →
           </Link>
-
         </div>
-
       </div>
-
     </article>
   );
 }

@@ -1,24 +1,37 @@
-
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Experimental features
   experimental: {
     agentFeedback: true,
   },
 
-  // Enable Cache Components
   cacheComponents: true,
 
-  // Enable Partial Prefetching
   partialPrefetching: true,
 
-  // Turbopack configuration
+  // Image optimization
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "res.cloudinary.com",
+      },
+    ],
+
+    formats: [
+      "image/avif",
+      "image/webp",
+    ],
+
+    minimumCacheTTL: 3600,
+  },
+
+  // Disable Next.js identification header
+  poweredByHeader: false,
+
   turbopack: {
-    // Set frontend directory as project root
     root: process.cwd(),
 
-    // Preserve existing Tailwind CSS configuration
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

@@ -1,10 +1,39 @@
-import { Server as HTTPServer } from "http";
-import { Server, Socket } from "socket.io";
+import type { Server as HTTPServer } from "http";
+
+import { Server, type Socket } from "socket.io";
+
 import { parseCookie } from "cookie";
-import jwt, { JwtPayload } from "jsonwebtoken";
-import mongoose from "mongoose";
 
 import User, { type UserRole } from "../models/User";
+
+import logger from "../config/logger";
+
+import { AUTH_COOKIE_NAME } from "../config/cookieConfig";
+
+import {
+  getAllowedOrigins,
+  isTrustedOrigin,
+} from "../config/corsConfig";
+
+import { verifyAuthToken } from "../utils/jwtUtils";
+
+// ======================================
+// SECURITY CONFIGURATION
+// ======================================
+
+const CONNECTION_WINDOW_MS = 60_000;
+
+const MAX_CONNECTION_ATTEMPTS = 60;
+
+const MAX_CONNECTIONS_PER_USER = 5;
+
+const MAX_TRACKED_IPS = 10_000;
+
+const MAX_PAYLOAD_SIZE = 64 * 1024;
+
+// ======================================
+// TYPES
+// ======================================
 
 interface SocketUser {
   userId: string;
@@ -12,14 +41,156 @@ interface SocketUser {
   expiresAt: number;
 }
 
+interface ConnectionAttempt {
+  count: number;
+  expiresAt: number;
+}
+
+interface SocketError extends Error {
+  data?: {
+    code: string;
+  };
+}
+
+// ======================================
+// SOCKET STATE
+// ======================================
+
 let io: Server | null = null;
 
-// Generate a private room for each user
-export function getUserRoom(userId: string): string {
+const connectionAttempts = new Map<
+  string,
+  ConnectionAttempt
+>();
+
+const userConnections = new Map<
+  string,
+  Set<string>
+>();
+
+// ======================================
+// SOCKET ERROR HELPER
+// ======================================
+
+function createSocketError(
+  message: string,
+  code: string,
+): SocketError {
+  const error: SocketError = new Error(message);
+
+  error.data = { code };
+
+  return error;
+}
+
+// ======================================
+// CONNECTION RATE LIMITING
+// ======================================
+
+function allowConnectionAttempt(
+  ip: string,
+): boolean {
+  const now = Date.now();
+
+  const existing = connectionAttempts.get(ip);
+
+  if (existing && existing.expiresAt > now) {
+    if (existing.count >= MAX_CONNECTION_ATTEMPTS) {
+      return false;
+    }
+
+    existing.count += 1;
+
+    return true;
+  }
+
+  if (
+    !existing &&
+    connectionAttempts.size >= MAX_TRACKED_IPS
+  ) {
+    return false;
+  }
+
+  connectionAttempts.set(ip, {
+    count: 1,
+    expiresAt: now + CONNECTION_WINDOW_MS,
+  });
+
+  return true;
+}
+
+// ======================================
+// REMOVE EXPIRED RATE LIMIT ENTRIES
+// ======================================
+
+function cleanupConnectionAttempts(): void {
+  const now = Date.now();
+
+  for (const [ip, entry] of connectionAttempts) {
+    if (entry.expiresAt <= now) {
+      connectionAttempts.delete(ip);
+    }
+  }
+}
+
+// ======================================
+// PRIVATE USER ROOM
+// ======================================
+
+export function getUserRoom(
+  userId: string,
+): string {
   return `user:${userId}`;
 }
 
-// Initialize Socket.IO
+// ======================================
+// REGISTER USER CONNECTION
+// ======================================
+
+function registerUserConnection(
+  userId: string,
+  socketId: string,
+): boolean {
+  let connections = userConnections.get(userId);
+
+  if (!connections) {
+    connections = new Set<string>();
+
+    userConnections.set(userId, connections);
+  }
+
+  if (connections.size >= MAX_CONNECTIONS_PER_USER) {
+    return false;
+  }
+
+  connections.add(socketId);
+
+  return true;
+}
+
+// ======================================
+// REMOVE USER CONNECTION
+// ======================================
+
+function removeUserConnection(
+  userId: string,
+  socketId: string,
+): void {
+  const connections = userConnections.get(userId);
+
+  if (!connections) return;
+
+  connections.delete(socketId);
+
+  if (connections.size === 0) {
+    userConnections.delete(userId);
+  }
+}
+
+// ======================================
+// INITIALIZE SOCKET.IO
+// ======================================
+
 export function initializeSocket(
   httpServer: HTTPServer,
 ): Server {
@@ -27,148 +198,327 @@ export function initializeSocket(
     return io;
   }
 
-  const frontendURL =
-    process.env.FRONTEND_URL ||
-    "http://localhost:3000";
-
-  io = new Server(httpServer, {
+  const socketServer = new Server(httpServer, {
     cors: {
-      origin: frontendURL,
+      origin: getAllowedOrigins(),
+
       credentials: true,
+
       methods: ["GET", "POST"],
     },
 
-    // Validate origin for socket connections
-    allowRequest: (req, callback) => {
-      const origin = req.headers.origin;
+    // Limit incoming message size.
 
-      callback(null, origin === frontendURL);
+    maxHttpBufferSize: MAX_PAYLOAD_SIZE,
+
+    // Heartbeat configuration.
+
+    pingInterval: 25_000,
+
+    pingTimeout: 20_000,
+
+    connectTimeout: 10_000,
+
+    // Avoid unnecessary compression overhead.
+
+    perMessageDeflate: false,
+
+    // Preserve WebSocket and polling support.
+
+    transports: ["polling", "websocket"],
+
+    // Validate origin and connection frequency.
+
+    allowRequest: (req, callback) => {
+      if (!isTrustedOrigin(req.headers.origin)) {
+        callback("Untrusted origin", false);
+
+        return;
+      }
+
+      const ip =
+        req.socket.remoteAddress || "unknown";
+
+      if (!allowConnectionAttempt(ip)) {
+        callback("Too many connection attempts", false);
+
+        return;
+      }
+
+      callback(null, true);
     },
   });
 
-  // Socket authentication middleware
-  io.use(async (socket, next) => {
+  io = socketServer;
+
+  // ====================================
+  // PERIODIC RATE LIMIT CLEANUP
+  // ====================================
+
+  const cleanupTimer = setInterval(
+    cleanupConnectionAttempts,
+    CONNECTION_WINDOW_MS,
+  );
+
+  cleanupTimer.unref();
+
+  httpServer.once("close", () => {
+    clearInterval(cleanupTimer);
+
+    connectionAttempts.clear();
+
+    userConnections.clear();
+
+    if (io === socketServer) {
+      io = null;
+    }
+  });
+
+  // ====================================
+  // SOCKET AUTHENTICATION
+  // ====================================
+
+  socketServer.use(async (socket, next) => {
     try {
       const cookieHeader =
         socket.handshake.headers.cookie;
 
       if (!cookieHeader) {
         return next(
-          new Error("Authentication required"),
+          createSocketError(
+            "Authentication required",
+            "AUTH_REQUIRED",
+          ),
         );
       }
 
       const cookies = parseCookie(cookieHeader);
 
-      const token = cookies.foodnest_token;
+      const token = cookies[AUTH_COOKIE_NAME];
 
-      if (!token) {
+      if (!token || typeof token !== "string") {
         return next(
-          new Error("Authentication token missing"),
+          createSocketError(
+            "Authentication required",
+            "AUTH_REQUIRED",
+          ),
         );
       }
 
-      const secret = process.env.JWT_SECRET;
+      // Verify JWT.
 
-      if (!secret) {
-        return next(
-          new Error("Authentication unavailable"),
-        );
-      }
+      const decoded = verifyAuthToken(token);
 
-      const decoded = jwt.verify(
-        token,
-        secret,
-      ) as JwtPayload;
-
-      if (
-        typeof decoded.userId !== "string" ||
-        !mongoose.isValidObjectId(decoded.userId) ||
-        typeof decoded.exp !== "number"
-      ) {
-        return next(
-          new Error("Invalid authentication token"),
-        );
-      }
+      // Retrieve only required user fields.
 
       const user = await User.findById(
         decoded.userId,
-      ).select("_id role");
+      )
+        .select("_id role")
+        .lean();
 
       if (!user) {
         return next(
-          new Error("User not found"),
+          createSocketError(
+            "Invalid or expired session",
+            "INVALID_SESSION",
+          ),
+        );
+      }
+
+      const expiresAt = decoded.exp * 1000;
+
+      if (expiresAt <= Date.now()) {
+        return next(
+          createSocketError(
+            "Invalid or expired session",
+            "SESSION_EXPIRED",
+          ),
         );
       }
 
       const socketUser: SocketUser = {
         userId: String(user._id),
+
         role: user.role,
-        expiresAt: decoded.exp * 1000,
+
+        expiresAt,
       };
 
       socket.data.user = socketUser;
 
-      next();
-    } catch (error) {
-      console.error(
-        "Socket authentication error:",
-        error instanceof Error
-          ? error.message
-          : "Unknown error",
+      // Early concurrent connection check.
+
+      const connections = userConnections.get(
+        socketUser.userId,
       );
 
+      if (
+        connections &&
+        connections.size >= MAX_CONNECTIONS_PER_USER
+      ) {
+        return next(
+          createSocketError(
+            "Maximum active connections reached",
+            "CONNECTION_LIMIT",
+          ),
+        );
+      }
+
+      next();
+    } catch {
       next(
-        new Error("Invalid or expired session"),
+        createSocketError(
+          "Invalid or expired session",
+          "INVALID_SESSION",
+        ),
       );
     }
   });
 
-  // Handle authenticated connections
-  io.on("connection", (socket: Socket) => {
+  // ====================================
+  // AUTHENTICATED CONNECTIONS
+  // ====================================
+
+  socketServer.on("connection", (socket: Socket) => {
     const user = socket.data.user as SocketUser;
 
-    const room = getUserRoom(user.userId);
+    const remainingTime =
+      user.expiresAt - Date.now();
 
-    // Join the authenticated user's private room
-    socket.join(room);
+    if (remainingTime <= 0) {
+      socket.disconnect(true);
 
-    console.log(
-      `Socket connected: ${socket.id}`,
-    );
+      return;
+    }
 
-    console.log(
-      `User: ${user.userId} | Role: ${user.role}`,
-    );
+    // Enforce the connection limit again to
+    // handle simultaneous authentication requests.
 
-    // Disconnect when JWT expires
+    if (
+      !registerUserConnection(
+        user.userId,
+        socket.id,
+      )
+    ) {
+      socket.disconnect(true);
+
+      return;
+    }
+
+    // ==================================
+    // SESSION EXPIRATION
+    // ==================================
+
     const expiryTimer = setTimeout(() => {
       socket.disconnect(true);
-    }, Math.max(0, user.expiresAt - Date.now()));
+    }, remainingTime);
+
+    expiryTimer.unref();
+
+    // ==================================
+    // CONNECTION CLEANUP
+    // ==================================
+
+    socket.once("disconnect", (reason) => {
+      clearTimeout(expiryTimer);
+
+      removeUserConnection(
+        user.userId,
+        socket.id,
+      );
+
+      logger.debug(
+        {
+          reason,
+          role: user.role,
+        },
+        "Socket disconnected",
+      );
+    });
+
+    // ==================================
+    // INCOMING EVENT SECURITY
+    // ==================================
+
+    // FoodNest currently uses Socket.IO
+    // for server-to-client notifications.
+    //
+    // Business mutations are handled by
+    // authenticated REST APIs.
+
+    socket.use((_packet, next) => {
+      if (user.expiresAt <= Date.now()) {
+        socket.disconnect(true);
+
+        return next(
+          new Error("Session expired"),
+        );
+      }
+
+      // Reject unauthorized client events.
+
+      next(
+        new Error("Client events are not supported"),
+      );
+
+      socket.disconnect(true);
+    });
+
+    // Handle rejected incoming events.
+
+    socket.on("error", () => {
+      socket.disconnect(true);
+    });
+
+    // ==================================
+    // JOIN PRIVATE ROOM
+    // ==================================
+
+    socket.join(getUserRoom(user.userId));
+
+    // ==================================
+    // CONNECTION CONFIRMATION
+    // ==================================
 
     socket.emit("socket:connected", {
       success: true,
+
       userId: user.userId,
+
       role: user.role,
+
       message: "Real-time connection established",
     });
 
-    socket.on("disconnect", (reason) => {
-      clearTimeout(expiryTimer);
-
-      console.log(
-        `Socket disconnected: ${socket.id}`,
-        reason,
-      );
-    });
+    logger.debug(
+      {
+        role: user.role,
+      },
+      "Authenticated socket connected",
+    );
   });
 
-  console.log("Socket.IO initialized successfully");
+  logger.info(
+    {
+      maxConnectionsPerUser: MAX_CONNECTIONS_PER_USER,
 
-  return io;
+      maxConnectionAttempts: MAX_CONNECTION_ATTEMPTS,
+
+      connectionWindowMs: CONNECTION_WINDOW_MS,
+
+      maxPayloadSize: MAX_PAYLOAD_SIZE,
+    },
+    "Socket.IO security initialized",
+  );
+
+  return socketServer;
 }
 
-// Access the initialized Socket.IO instance
+// ======================================
+// ACCESS SOCKET.IO INSTANCE
+// ======================================
+
 export function getIO(): Server {
   if (!io) {
     throw new Error(
@@ -179,7 +529,10 @@ export function getIO(): Server {
   return io;
 }
 
-// Send an event to a specific authenticated user
+// ======================================
+// SEND PRIVATE USER EVENT
+// ======================================
+
 export function emitToUser(
   userId: string,
   event: string,
@@ -190,12 +543,16 @@ export function emitToUser(
     .emit(event, data);
 }
 
-// Disconnect all socket connections of a user
+// ======================================
+// DISCONNECT USER SOCKETS
+// ======================================
+
 export function disconnectUser(
   userId: string,
 ): void {
   if (!io) return;
 
-  io.in(getUserRoom(userId))
-    .disconnectSockets(true);
+  io.in(
+    getUserRoom(userId),
+  ).disconnectSockets(true);
 }

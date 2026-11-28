@@ -20,6 +20,8 @@ import type {
   UpdateRestaurantInput,
 } from "@/types/management";
 
+import OptimizedImage from "@/components/OptimizedImage";
+
 export default function AdminRestaurantsPage() {
   const router = useRouter();
   const { user, authLoading } = useAuth();
@@ -57,8 +59,27 @@ export default function AdminRestaurantsPage() {
       return;
     }
 
-    void loadRestaurants();
-  }, [authLoading, isAdmin, user, router, loadRestaurants]);
+    let active = true;
+
+    getRestaurants()
+      .then((data) => {
+        if (active) setRestaurants(data);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load restaurants",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authLoading, isAdmin, user, router]);
 
   async function handleSave(
     data: CreateRestaurantInput | UpdateRestaurantInput,
@@ -194,11 +215,14 @@ export default function AdminRestaurantsPage() {
                 key={restaurant._id}
                 className="overflow-hidden rounded-xl border bg-white shadow-sm"
               >
-                <img
-                  src={restaurant.image}
-                  alt={restaurant.name}
-                  className="h-44 w-full object-cover"
-                />
+                <div className="relative h-44 w-full overflow-hidden">
+                  <OptimizedImage
+                    src={restaurant.image}
+                    alt={restaurant.name}
+                    sizes="(max-width: 767px) 100vw, (max-width: 1279px) 50vw, 33vw"
+                    className="object-cover"
+                  />
+                </div>
 
                 <div className="space-y-3 p-5">
                   <div>

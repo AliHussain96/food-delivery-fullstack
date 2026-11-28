@@ -1,8 +1,8 @@
-
 "use client";
 
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
+import OptimizedImage from "@/components/OptimizedImage";
 
 export default function CartPage() {
   const {
@@ -18,9 +18,7 @@ export default function CartPage() {
   return (
     <main className="min-h-screen bg-gray-50 px-6 py-12">
       <div className="mx-auto max-w-5xl">
-        <h1 className="mb-8 text-3xl font-bold text-gray-900">
-          Your Cart
-        </h1>
+        <h1 className="mb-8 text-3xl font-bold text-gray-900">Your Cart</h1>
 
         {cart.length === 0 ? (
           <div className="rounded-xl bg-white p-10 text-center shadow">
@@ -43,20 +41,21 @@ export default function CartPage() {
                   key={item._id}
                   className="flex flex-col gap-4 rounded-xl bg-white p-5 shadow sm:flex-row"
                 >
-                  <img
-                    src={item.image}
-                    alt={item.name}
-                    className="h-28 w-28 rounded-lg object-cover"
-                  />
+                  <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-lg">
+                    <OptimizedImage
+                      src={item.image ?? ""}
+                      alt={item.name}
+                      sizes="112px"
+                      className="object-cover"
+                    />
+                  </div>
 
                   <div className="flex-1">
                     <h2 className="text-xl font-semibold text-gray-900">
                       {item.name}
                     </h2>
 
-                    <p className="mt-1 text-gray-600">
-                      ₹{item.price} each
-                    </p>
+                    <p className="mt-1 text-gray-600">₹{item.price} each</p>
 
                     <div className="mt-4 flex items-center gap-3">
                       <button

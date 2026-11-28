@@ -54,7 +54,7 @@ export async function getRestaurantMenu(
     }).sort({
       category: 1,
       name: 1,
-    });
+    }).lean();
 
     res.status(200).json({
       success: true,

@@ -1,4 +1,3 @@
-
 import { Router } from "express";
 
 import {
@@ -6,23 +5,71 @@ import {
   verifyPayment,
 } from "../controllers/paymentController";
 
-import { protect } from "../middleware/authMiddleware";
-import { requireTrustedOrigin } from "../middleware/requireTrustedOrigin";
+import {
+  protect,
+  customerOnly,
+} from "../middleware/authMiddleware";
+
+import {
+  requireTrustedOrigin,
+} from "../middleware/requireTrustedOrigin";
+
+import {
+  validateRequest,
+} from "../middleware/validateRequest";
+
+import {
+  paymentCreateLimiter,
+  paymentVerifyLimiter,
+} from "../middleware/rateLimitMiddleware";
+
+import {
+  createPaymentOrderSchema,
+  verifyPaymentSchema,
+} from "../validators/paymentSchemas";
 
 const router = Router();
 
+// ======================================
+// SHARED SECURITY
+// ======================================
+
+router.use(
+  protect,
+  customerOnly,
+  requireTrustedOrigin,
+);
+
+// ======================================
+// CREATE RAZORPAY ORDER
+// ======================================
+
 router.post(
   "/create-order",
-  protect,
-  requireTrustedOrigin,
-  createPaymentOrder
+
+  paymentCreateLimiter,
+
+  validateRequest({
+    body: createPaymentOrderSchema,
+  }),
+
+  createPaymentOrder,
 );
+
+// ======================================
+// VERIFY RAZORPAY PAYMENT
+// ======================================
 
 router.post(
   "/verify",
-  protect,
-  requireTrustedOrigin,
-  verifyPayment
+
+  paymentVerifyLimiter,
+
+  validateRequest({
+    body: verifyPaymentSchema,
+  }),
+
+  verifyPayment,
 );
 
 export default router;

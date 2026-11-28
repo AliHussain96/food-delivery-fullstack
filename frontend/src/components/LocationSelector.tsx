@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -34,47 +33,18 @@ export default function LocationSelector() {
 
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Fetch supported restaurant locations when opened
   useEffect(() => {
     if (!open) return;
-
-    let cancelled = false;
-
-    async function loadRestaurants() {
-      setLoading(true);
-      setError("");
-
-      try {
-        const data = await getRestaurants();
-
-        if (!cancelled) {
-          setRestaurants(data);
-        }
-      } catch {
-        if (!cancelled) {
-          setError("Unable to load delivery locations.");
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void loadRestaurants();
-
-    return () => {
-      cancelled = true;
-    };
+    let active = true;
+    getRestaurants().then(data => {
+      if (active) setRestaurants(data);
+    }).catch(() => {
+      if (active) setError("Unable to load delivery locations.");
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
   }, [open]);
-
-  // Initialize form using saved location
-  useEffect(() => {
-    if (!open) return;
-
-    setCity(location?.city ?? "");
-    setArea(location?.area ?? "");
-  }, [open, location]);
 
   // Close on outside click or Escape
   useEffect(() => {
@@ -150,6 +120,15 @@ export default function LocationSelector() {
     ).sort((a, b) => a.localeCompare(b));
   }, [restaurants, city]);
 
+  function handleToggle() {
+    if (open) { setOpen(false); return; }
+    setCity(location?.city ?? "");
+    setArea(location?.area ?? "");
+    setLoading(true);
+    setError("");
+    setOpen(true);
+  }
+
   function handleCityChange(newCity: string) {
     setCity(newCity);
     setArea("");
@@ -201,9 +180,7 @@ export default function LocationSelector() {
       {/* Compact navbar button */}
       <button
         type="button"
-        onClick={() =>
-          setOpen((previous) => !previous)
-        }
+        onClick={handleToggle}
         aria-expanded={open}
         aria-haspopup="dialog"
         disabled={!locationLoaded}

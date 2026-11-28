@@ -27,6 +27,16 @@ import { getAllOrders } from "@/services/orderService";
 import type { Order } from "@/types/order";
 
 export default function OrdersPage() {
+  const { user, authLoading } = useAuth();
+
+  return (
+    <OrdersContent
+      key={JSON.stringify([user?._id, authLoading])}
+    />
+  );
+}
+
+function OrdersContent() {
   const router = useRouter();
 
   // Authentication
@@ -124,27 +134,55 @@ export default function OrdersPage() {
     },
     [userId]
   );
+useEffect(() => {
+  if (authLoading) return;
 
-  // Initial authentication and order loading
-  useEffect(() => {
-    if (authLoading) return;
+  if (!userId) {
+    router.replace("/login");
+    return;
+  }
 
-    if (!userId) {
-      setOrders([]);
-      router.replace("/login");
-      return;
-    }
+  const controller = new AbortController();
 
-    setOrders([]);
-    setLastUpdated(null);
+  requestRef.current = controller;
 
-    void loadOrders(true);
+  getAllOrders(controller.signal)
+    .then((data) => {
+      if (
+        controller.signal.aborted ||
+        requestRef.current !== controller
+      ) {
+        return;
+      }
 
-    return () => {
-      requestRef.current?.abort();
-      requestRef.current = null;
-    };
-  }, [authLoading, userId, router, loadOrders]);
+      setOrders(data);
+      setLastUpdated(new Date());
+    })
+    .catch((err: unknown) => {
+      if (controller.signal.aborted) return;
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to load orders"
+      );
+    })
+    .finally(() => {
+      if (
+        !controller.signal.aborted &&
+        requestRef.current === controller
+      ) {
+        setLoading(false);
+        setRefreshing(false);
+        requestRef.current = null;
+      }
+    });
+
+  return () => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+  };
+}, [authLoading, userId, router]);
 
   // Real-time Socket.IO listeners
   useEffect(() => {
@@ -174,9 +212,9 @@ export default function OrdersPage() {
     // Fetch latest data after reconnecting
     socket.on("connect", refreshOrders);
 
-    if (socket.connected) {
-      refreshOrders();
-    }
+    // if (socket.connected) {
+    //   refreshOrders();
+    // }
 
     return () => {
       socket.off(

@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useSocket } from "@/context/SocketContext";
 import {
@@ -75,7 +75,7 @@ function formatDate(date: string) {
 
 function OwnerOrdersContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  // const searchParams = useSearchParams();
   const { user, authLoading } = useAuth();
 
   const { socket, isConnected } = useSocket();
@@ -102,26 +102,6 @@ function OwnerOrdersContent() {
   const [selectedRestaurant, setSelectedRestaurant] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-
-  // Keep the status filter synchronized with dashboard links.
-  useEffect(() => {
-    const status = searchParams.get("status");
-    const validStatuses: FilterStatus[] = [
-      "all",
-      "pending",
-      "confirmed",
-      "preparing",
-      "ready_for_pickup",
-      "out_for_delivery",
-      "delivered",
-      "cancelled",
-    ];
-    setFilter(
-      validStatuses.includes(status as FilterStatus)
-        ? (status as FilterStatus)
-        : "all",
-    );
-  }, [searchParams]);
 
   useEffect(() => {
     if (authLoading || !isOwner) return;

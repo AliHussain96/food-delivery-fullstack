@@ -92,6 +92,13 @@ menuItemSchema.index({
   image: 1,
 });
 
+// Restaurant menu listing and sorting
+menuItemSchema.index({
+  restaurantId: 1,
+  category: 1,
+  name: 1,
+});
+
 const MenuItem = mongoose.model<IMenuItem>("MenuItem", menuItemSchema);
 
 export default MenuItem;

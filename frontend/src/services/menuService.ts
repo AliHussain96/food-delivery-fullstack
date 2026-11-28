@@ -1,4 +1,3 @@
-
 import type { MenuItem } from "@/types/menu";
 
 interface MenuResponse {
@@ -7,47 +6,63 @@ interface MenuResponse {
   data: MenuItem[];
 }
 
-const API_URL = process.env.API_URL || "http://localhost:5000";
+const API_URL = (
+  process.env.API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:5000"
+).replace(/\/+$/, "");
 
-// Get all menu items for homepage
-export async function getAllMenuItems(): Promise<MenuItem[]> {
-  const response = await fetch(`${API_URL}/api/menu`, {
-    cache: "no-store",
-  });
+// Shared menu API request
+async function fetchMenu(
+  path: string,
+  signal?: AbortSignal,
+): Promise<MenuItem[]> {
+  const response = await fetch(
+    `${API_URL}${path}`,
+    {
+      cache: "no-store",
+      signal,
+    },
+  );
 
   if (!response.ok) {
-    throw new Error("Failed to fetch all menu items");
+    throw new Error(
+      `Failed to fetch menu (${response.status})`,
+    );
   }
 
-  const result: MenuResponse = await response.json();
+  const result: MenuResponse =
+    await response.json();
 
-  if (!result.success || !Array.isArray(result.data)) {
-    throw new Error("Invalid menu API response");
+  if (
+    !result?.success ||
+    !Array.isArray(result.data)
+  ) {
+    throw new Error(
+      "Invalid menu API response",
+    );
   }
 
   return result.data;
 }
 
-// Get menu items for a particular restaurant
-export async function getRestaurantMenu(
-  restaurantId: string
+// Get all menu items for homepage
+export async function getAllMenuItems(
+  signal?: AbortSignal,
 ): Promise<MenuItem[]> {
-  const response = await fetch(
-    `${API_URL}/api/restaurants/${restaurantId}/menu`,
-    {
-      cache: "no-store",
-    }
+  return fetchMenu(
+    "/api/menu",
+    signal,
   );
+}
 
-  if (!response.ok) {
-    throw new Error("Failed to fetch restaurant menu");
-  }
-
-  const result: MenuResponse = await response.json();
-
-  if (!result.success || !Array.isArray(result.data)) {
-    throw new Error("Invalid restaurant menu API response");
-  }
-
-  return result.data;
+// Get menu items for a restaurant
+export async function getRestaurantMenu(
+  restaurantId: string,
+  signal?: AbortSignal,
+): Promise<MenuItem[]> {
+  return fetchMenu(
+    `/api/restaurants/${encodeURIComponent(restaurantId)}/menu`,
+    signal,
+  );
 }

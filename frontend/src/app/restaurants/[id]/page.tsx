@@ -1,44 +1,117 @@
-
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 
-import { getRestaurantById } from "@/services/restaurantService";
-import { getRestaurantMenu } from "@/services/menuService";
+import {
+  getRestaurantById,
+} from "@/services/restaurantService";
+
+import {
+  getRestaurantMenu,
+} from "@/services/menuService";
 
 import MenuItemCard from "@/components/MenuItemCard";
 import RestaurantReviews from "@/components/RestaurantReviews";
 import RecommendedRestaurants from "@/components/RecommendedRestaurants";
 import FavoriteButton from "@/components/FavoriteButton";
+import OptimizedImage from "@/components/OptimizedImage";
 
 interface PageProps {
   params: Promise<{ id: string }>;
 }
+
+// ======================================
+// MENU LOADING SKELETON
+// ======================================
+
+function MenuSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+      {[1, 2, 3, 4].map((item) => (
+        <div
+          key={item}
+          className="flex animate-pulse gap-4 rounded-xl bg-white p-4 shadow-sm"
+        >
+          <div className="h-28 w-28 shrink-0 rounded-lg bg-gray-200" />
+
+          <div className="flex-1 space-y-3">
+            <div className="h-5 w-3/4 rounded bg-gray-200" />
+
+            <div className="h-4 w-full rounded bg-gray-200" />
+
+            <div className="h-5 w-1/3 rounded bg-gray-200" />
+
+            <div className="h-9 w-28 rounded bg-gray-200" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ======================================
+// INDEPENDENT MENU COMPONENT
+// ======================================
+
+async function RestaurantMenu({
+  restaurantId,
+}: {
+  restaurantId: string;
+}) {
+  const menuItems =
+    await getRestaurantMenu(restaurantId);
+
+  if (menuItems.length === 0) {
+    return (
+      <div className="rounded-lg bg-white p-8 text-center shadow">
+        <p className="text-gray-500">
+          No menu items available for this restaurant yet.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+      {menuItems.map((item) => (
+        <MenuItemCard
+          key={item._id}
+          item={item}
+        />
+      ))}
+    </div>
+  );
+}
+
+// ======================================
+// RESTAURANT DETAILS
+// ======================================
 
 async function RestaurantDetails({
   params,
 }: PageProps) {
   const { id } = await params;
 
-  // Fetch restaurant from MongoDB
-  const restaurant = await getRestaurantById(id);
+  const restaurant =
+    await getRestaurantById(id);
 
   if (!restaurant) {
     notFound();
   }
 
-  // Fetch restaurant menu
-  const menuItems = await getRestaurantMenu(id);
-
   return (
     <div className="mx-auto max-w-6xl">
-      {/* Restaurant details */}
+
+      {/* Restaurant information */}
       <div className="overflow-hidden rounded-xl bg-white shadow-lg">
-        {/* Restaurant image */}
-        <div className="relative">
-          <img
+
+        {/* Optimized restaurant image */}
+        <div className="relative h-80 w-full overflow-hidden bg-gray-100">
+          <OptimizedImage
             src={restaurant.image}
             alt={restaurant.name}
-            className="h-80 w-full object-cover"
+            sizes="(max-width: 1200px) 100vw, 1152px"
+            preload
+            className="object-cover"
           />
 
           {/* Favorite button */}
@@ -100,22 +173,9 @@ async function RestaurantDetails({
           Restaurant Menu
         </h2>
 
-        {menuItems.length === 0 ? (
-          <div className="rounded-lg bg-white p-8 text-center shadow">
-            <p className="text-gray-500">
-              No menu items available for this restaurant yet.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            {menuItems.map((item) => (
-              <MenuItemCard
-                key={item._id}
-                item={item}
-              />
-            ))}
-          </div>
-        )}
+        <Suspense fallback={<MenuSkeleton />}>
+          <RestaurantMenu restaurantId={id} />
+        </Suspense>
       </section>
 
       {/* Customer reviews */}
@@ -127,17 +187,29 @@ async function RestaurantDetails({
   );
 }
 
+// ======================================
+// MAIN PAGE
+// ======================================
+
 export default function RestaurantDetailsPage(
-  props: PageProps
+  props: PageProps,
 ) {
   return (
     <main className="min-h-screen bg-gray-50 px-6 py-12">
       <Suspense
         fallback={
-          <div className="flex min-h-[60vh] items-center justify-center">
-            <p className="text-xl font-semibold text-gray-600">
-              Loading restaurant and menu...
-            </p>
+          <div className="mx-auto max-w-6xl animate-pulse">
+            <div className="h-80 rounded-t-xl bg-gray-200" />
+
+            <div className="space-y-5 rounded-b-xl bg-white p-8">
+              <div className="h-10 w-2/3 rounded bg-gray-200" />
+
+              <div className="h-5 w-1/3 rounded bg-gray-200" />
+
+              <div className="h-5 w-full rounded bg-gray-200" />
+
+              <div className="h-10 w-1/2 rounded bg-gray-200" />
+            </div>
           </div>
         }
       >

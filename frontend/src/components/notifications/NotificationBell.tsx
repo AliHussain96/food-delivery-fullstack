@@ -109,6 +109,12 @@ function formatNotificationTime(date: string) {
 }
 
 export default function NotificationBell() {
+  const { user, authLoading } = useAuth();
+  if (authLoading || !user) return null;
+  return <NotificationBellContent key={JSON.stringify([user?._id, user?.role, authLoading])} />;
+}
+
+function NotificationBellContent() {
   const router = useRouter();
 
   // Authentication context
@@ -128,8 +134,7 @@ export default function NotificationBell() {
 
   const [open, setOpen] = useState(false);
 
-  const [loading, setLoading] =
-    useState(false);
+  const [loading, setLoading] = useState(true);
 
   const [markingAll, setMarkingAll] =
     useState(false);
@@ -229,34 +234,26 @@ export default function NotificationBell() {
     [userId]
   );
 
-  // Load notifications after login
   useEffect(() => {
+    if (authLoading || !userId) return;
     activeUserRef.current = userId;
-
-    // Reset notification data when account changes
-    setNotifications([]);
-    setUnreadCount(0);
-    setOpen(false);
-    setError("");
-    setLoading(false);
-    setMarkingAll(false);
-    setUpdatingId(null);
-
-    if (!authLoading && userId) {
-      void loadNotifications();
-    }
-
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const current = () => !controller.signal.aborted && requestRef.current === controller;
+    getNotifications(controller.signal).then(data => {
+      if (!current()) return;
+      setNotifications(data.notifications); setUnreadCount(data.unreadCount);
+    }).catch(err => {
+      if (current()) setError(err instanceof Error ? err.message : "Unable to load data");
+    }).finally(() => {
+      if (current()) { setLoading(false); requestRef.current = null; }
+    });
     return () => {
       activeUserRef.current = undefined;
-
       requestRef.current?.abort();
       requestRef.current = null;
     };
-  }, [
-    authLoading,
-    userId,
-    loadNotifications,
-  ]);
+  }, [authLoading, userId]);
 
   // Socket.IO notification listeners
   useEffect(() => {

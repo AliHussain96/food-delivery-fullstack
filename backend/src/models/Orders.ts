@@ -279,6 +279,25 @@ orderSchema.index(
   }
 );
 
+// NEW INDEX 1 — Customer order history
+// Customer order pagination
+orderSchema.index({
+  userId: 1,
+  createdAt: -1,
+  _id: -1,
+});
+
+// NEW INDEX 2 — Admin order listing
+orderSchema.index({
+  createdAt: -1,
+});
+
+// NEW INDEX 3 — Status-based analytics
+orderSchema.index({
+  status: 1,
+  updatedAt: -1,
+});
+
 const Order =
   (mongoose.models.Order as mongoose.Model<IOrder> | undefined) ??
   mongoose.model<IOrder>("Order", orderSchema);

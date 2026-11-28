@@ -7,9 +7,7 @@ import Restaurant from "../models/Restaurant";
 
 import { AuthRequest } from "../middleware/authMiddleware";
 
-import {
-  publishDeliveryAssignment,
-} from "../services/orderEventService";
+import { publishDeliveryAssignment } from "../services/orderEventService";
 
 // GET /api/owner/delivery-partners
 export async function getDeliveryPartners(
@@ -38,10 +36,7 @@ export async function getDeliveryPartners(
       data: partners,
     });
   } catch (error) {
-    console.error(
-      "Get delivery partners error:",
-      error,
-    );
+    console.error("Get delivery partners error:", error);
 
     res.status(500).json({
       success: false,
@@ -58,8 +53,7 @@ export async function assignDeliveryPartner(
   try {
     const orderId = req.params.orderId;
 
-    const { deliveryPartnerId } =
-      req.body ?? {};
+    const { deliveryPartnerId } = req.body ?? {};
 
     if (
       !req.userId ||
@@ -94,44 +88,43 @@ export async function assignDeliveryPartner(
       ownerId: req.userId,
     }).select("_id");
 
-    const restaurantIds = restaurants.map(
-      (restaurant) => restaurant._id,
-    );
+    const restaurantIds = restaurants.map((restaurant) => restaurant._id);
 
     // Assign only eligible, unassigned orders
-    const updatedOrder =
-      await Order.findOneAndUpdate(
-        {
-          _id: orderId,
-          restaurantId: {
-            $in: restaurantIds,
-          },
-          status: {
-            $in: [
-              "preparing",
-              "ready_for_pickup",
-            ],
-          },
-          deliveryPartnerId: null,
-          $or: [
-            { paymentMethod: "COD" },
-            {
-              paymentMethod: "RAZORPAY",
-              paymentStatus: "paid",
+    const updatedOrder = await Order.findOneAndUpdate(
+      {
+        _id: orderId,
+        restaurantId: {
+          $in: restaurantIds,
+        },
+        status: {
+          $in: ["preparing", "ready_for_pickup"],
+        },
+        deliveryPartnerId: null,
+        $or: [
+          {
+            paymentMethod: "COD",
+            paymentStatus: {
+              $in: ["pending", "paid"],
             },
-          ],
-        },
-        {
-          $set: {
-            deliveryPartnerId: partner._id,
-            assignedAt: new Date(),
           },
+          {
+            paymentMethod: "RAZORPAY",
+            paymentStatus: "paid",
+          },
+        ],
+      },
+      {
+        $set: {
+          deliveryPartnerId: partner._id,
+          assignedAt: new Date(),
         },
-        {
-          new: true,
-          runValidators: true,
-        },
-      );
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
+    );
 
     if (!updatedOrder) {
       const existing = await Order.exists({
@@ -150,21 +143,15 @@ export async function assignDeliveryPartner(
       return;
     }
 
-    await publishDeliveryAssignment(
-      updatedOrder,
-    );
+    await publishDeliveryAssignment(updatedOrder);
 
     res.status(200).json({
       success: true,
-      message:
-        "Delivery partner assigned successfully",
+      message: "Delivery partner assigned successfully",
       data: updatedOrder,
     });
   } catch (error) {
-    console.error(
-      "Assign delivery partner error:",
-      error,
-    );
+    console.error("Assign delivery partner error:", error);
 
     res.status(500).json({
       success: false,
