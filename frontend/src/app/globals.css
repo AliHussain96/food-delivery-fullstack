@@ -1,26 +1,510 @@
+
 @import "tailwindcss";
 
+/* ======================================
+   FOODNEST DESIGN SYSTEM
+====================================== */
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+
+  --background: #fffaf7;
+  --foreground: #111827;
+
+  --primary: #f97316;
+  --primary-hover: #ea580c;
+  --primary-light: #fff7ed;
+  --primary-border: #fed7aa;
+
+  --surface: #ffffff;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+
+  --success: #16a34a;
+  --danger: #dc2626;
+  --warning: #eab308;
+
+  --shadow-soft:
+    0 4px 20px rgba(17, 24, 39, 0.05);
+
+  --shadow-card:
+    0 8px 30px rgba(17, 24, 39, 0.08);
+
+  --shadow-hover:
+    0 15px 40px rgba(249, 115, 22, 0.12);
+
+  --shadow-orange:
+    0 8px 24px rgba(249, 115, 22, 0.25);
 }
+
+/* ======================================
+   TAILWIND THEME
+====================================== */
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-light: var(--primary-light);
+  --color-primary-border: var(--primary-border);
+
+  --color-surface: var(--surface);
+  --color-muted: var(--muted);
+
+  --font-sans: var(--font-inter);
+  --font-heading: var(--font-poppins);
   --font-mono: var(--font-geist-mono);
+
+  --shadow-soft: var(--shadow-soft);
+  --shadow-card: var(--shadow-card);
+  --shadow-hover: var(--shadow-hover);
+  --shadow-orange: var(--shadow-orange);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* ======================================
+   BASE STYLES
+====================================== */
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 100px;
+}
+
+@media (max-width: 767px) {
+  html {
+    scroll-padding-top: 200px;
   }
 }
 
 body {
+  min-height: 100vh;
+
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+
+  font-family:
+    var(--font-inter),
+    Arial,
+    Helvetica,
+    sans-serif;
+
+  font-size: 15px;
+  line-height: 1.65;
+
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ======================================
+   TYPOGRAPHY
+====================================== */
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family:
+    var(--font-poppins),
+    Arial,
+    sans-serif;
+
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+::selection {
+  background: #fed7aa;
+  color: #9a3412;
+}
+
+/* ======================================
+   INTERACTIVE ELEMENTS
+====================================== */
+
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 200ms ease,
+    transform 200ms ease,
+    opacity 200ms ease;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  transition:
+    color 200ms ease,
+    background-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+/* Accessible keyboard focus */
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+}
+
+/* ======================================
+   CUSTOM SCROLLBAR
+====================================== */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #fff7ed;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #fdba74;
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #f97316;
+}
+
+/* ======================================
+   REUSABLE BUTTON STYLES
+====================================== */
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  padding: 12px 24px;
+
+  border: 1px solid transparent;
+  border-radius: 12px;
+
+  background: var(--primary);
+  color: white;
+
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  box-shadow: var(--shadow-orange);
+  transform: translateY(-2px);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-primary:disabled {
+  opacity: 0.6;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  padding: 12px 24px;
+
+  border: 1px solid var(--primary-border);
+  border-radius: 12px;
+
+  background: white;
+  color: var(--primary-hover);
+
+  font-weight: 600;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--primary-light);
+  border-color: var(--primary);
+  transform: translateY(-2px);
+}
+
+/* ======================================
+   REUSABLE CARD STYLES
+====================================== */
+
+.foodnest-card {
+  background: var(--surface);
+
+  border: 1px solid #ffedd5;
+  border-radius: 20px;
+
+  box-shadow: var(--shadow-soft);
+
+  transition:
+    transform 300ms ease,
+    box-shadow 300ms ease,
+    border-color 300ms ease;
+}
+
+.foodnest-card-hover:hover {
+  transform: translateY(-6px);
+  box-shadow: var(--shadow-hover);
+  border-color: var(--primary-border);
+}
+
+/* ======================================
+   IMAGE HOVER EFFECT
+====================================== */
+
+.image-zoom {
+  overflow: hidden;
+}
+
+.image-zoom img {
+  transition: transform 500ms ease;
+}
+
+.image-zoom:hover img {
+  transform: scale(1.06);
+}
+
+/* ======================================
+   INPUT STYLES
+====================================== */
+
+.foodnest-input {
+  width: 100%;
+
+  padding: 12px 16px;
+
+  background: white;
+  color: var(--foreground);
+
+  border: 1px solid var(--border);
+  border-radius: 12px;
+
+  transition:
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.foodnest-input:focus {
+  border-color: var(--primary);
+  outline: none;
+
+  box-shadow:
+    0 0 0 3px rgba(249, 115, 22, 0.12);
+}
+
+.foodnest-input::placeholder {
+  color: #9ca3af;
+}
+
+/* ======================================
+   SECTION HEADING
+====================================== */
+
+.section-title {
+  font-family: var(--font-poppins);
+  font-size: clamp(1.6rem, 3vw, 2.5rem);
+  font-weight: 700;
+  color: var(--foreground);
+  line-height: 1.25;
+}
+
+.section-subtitle {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+/* ======================================
+   GRADIENT TEXT
+====================================== */
+
+.gradient-text {
+  background: linear-gradient(
+    135deg,
+    #f97316,
+    #ea580c,
+    #c2410c
+  );
+
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+/* ======================================
+   ANIMATION KEYFRAMES
+====================================== */
+
+@keyframes foodnest-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes foodnest-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes foodnest-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes foodnest-slide-right {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes foodnest-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes foodnest-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* ======================================
+   ANIMATION UTILITIES
+====================================== */
+
+.animate-fade-in {
+  animation: foodnest-fade-in 400ms ease both;
+}
+
+.animate-fade-up {
+  animation: foodnest-fade-up 500ms ease both;
+}
+
+.animate-scale-in {
+  animation: foodnest-scale-in 350ms ease both;
+}
+
+.animate-slide-right {
+  animation: foodnest-slide-right 450ms ease both;
+}
+
+.animate-float {
+  animation: foodnest-float 3s ease-in-out infinite;
+}
+
+/* Animation delays */
+
+.animation-delay-100 {
+  animation-delay: 100ms;
+}
+
+.animation-delay-200 {
+  animation-delay: 200ms;
+}
+
+.animation-delay-300 {
+  animation-delay: 300ms;
+}
+
+.animation-delay-400 {
+  animation-delay: 400ms;
+}
+
+/* ======================================
+   SKELETON LOADING
+====================================== */
+
+.foodnest-skeleton {
+  border-radius: 12px;
+
+  background: linear-gradient(
+    90deg,
+    #f3f4f6 25%,
+    #fff7ed 50%,
+    #f3f4f6 75%
+  );
+
+  background-size: 200% 100%;
+
+  animation:
+    foodnest-shimmer 1.8s linear infinite;
+}
+
+/* ======================================
+   ACCESSIBILITY
+====================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

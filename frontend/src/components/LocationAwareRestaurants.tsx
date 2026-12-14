@@ -1,10 +1,13 @@
 "use client";
 
 import {
+  Suspense,
   useEffect,
   useMemo,
   useState,
 } from "react";
+
+import { useSearchParams } from "next/navigation";
 
 import {
   RefreshCw,
@@ -16,6 +19,8 @@ import {
 import RestaurantCard from "@/components/RestaurantCard";
 
 import RestaurantLocationFilter from "@/components/RestaurantLocationFilter";
+
+import RestaurantCombinedSearch from "@/components/RestaurantCombinedSearch";
 
 import AdvancedRestaurantFilters, {
   INITIAL_RESTAURANT_FILTERS,
@@ -46,7 +51,10 @@ interface Props {
 
 const PAGE_SIZE = 12;
 
-// Generate unique, case-insensitive options
+// ======================================
+// GENERATE UNIQUE VALUES
+// ======================================
+
 function getUniqueValues(
   values: string[],
 ): string[] {
@@ -69,7 +77,10 @@ function getUniqueValues(
   ).sort((a, b) => a.localeCompare(b));
 }
 
-// Validate optional price inputs
+// ======================================
+// VALIDATE PRICE
+// ======================================
+
 function isValidPrice(value: string): boolean {
   if (value === "") {
     return true;
@@ -83,10 +94,88 @@ function isValidPrice(value: string): boolean {
   );
 }
 
-export default function LocationAwareRestaurants({
+// ======================================
+// MAIN COMPONENT
+// ======================================
+
+export default function LocationAwareRestaurants(
+  props: Props,
+) {
+  return (
+    <Suspense
+      fallback={
+        <div className="rounded-2xl border border-orange-100 bg-white p-6 text-sm text-gray-600">
+          Loading restaurants...
+        </div>
+      }
+    >
+      <RestaurantSearchContent {...props} />
+    </Suspense>
+  );
+}
+
+// ======================================
+// NAVBAR SEARCH INTEGRATION
+// ======================================
+
+function RestaurantSearchContent(props: Props) {
+  const searchParams = useSearchParams();
+
+  // Navbar is the single source of truth
+  const search =
+    searchParams.get("search")?.trim() ?? "";
+
+  return (
+    <div className="space-y-12">
+
+      {/* Combined food and restaurant search */}
+      {search && (
+        <RestaurantCombinedSearch
+          restaurants={props.restaurants}
+          search={search}
+        />
+      )}
+
+      {/* Advanced restaurant search heading */}
+      {search && (
+        <div className="border-t border-orange-200 pt-8">
+          <h2 className="text-2xl font-bold text-gray-900">
+            Advanced Restaurant Search
+          </h2>
+
+          <p className="mt-2 text-sm text-gray-500">
+            Refine restaurants using cuisine,
+            price, rating and delivery location.
+          </p>
+        </div>
+      )}
+
+      {/* No search-dependent key */}
+      {/* This preserves existing filter selections */}
+      <RestaurantResults
+        {...props}
+        search={search}
+      />
+
+    </div>
+  );
+}
+
+// ======================================
+// RESTAURANT RESULTS
+// ======================================
+
+function RestaurantResults({
   restaurants,
-}: Props) {
-  // Existing location context
+  search,
+}: Props & {
+  search: string;
+}) {
+
+  // ======================================
+  // LOCATION CONTEXT
+  // ======================================
+
   const {
     location,
     setLocation,
@@ -97,27 +186,39 @@ export default function LocationAwareRestaurants({
   const city = location?.city ?? "";
   const area = location?.area ?? "";
 
-  // Search and filter state
+  // ======================================
+  // FILTER STATE
+  // ======================================
+
   const [filters, setFilters] =
     useState<RestaurantFilterValues>({
       ...INITIAL_RESTAURANT_FILTERS,
     });
 
-  // API results
+  // ======================================
+  // API RESULTS
+  // ======================================
+
   const [results, setResults] =
     useState<Restaurant[]>([]);
 
   const [pagination, setPagination] =
     useState<Pagination | null>(null);
 
-  // Pagination state
+  // ======================================
+  // PAGINATION STATE
+  // ======================================
+
   const [pageSelection, setPageSelection] =
     useState({
       key: "",
       page: 1,
     });
 
-  // Loading and error states
+  // ======================================
+  // LOADING AND ERROR STATES
+  // ======================================
+
   const [loading, setLoading] =
     useState(true);
 
@@ -127,14 +228,23 @@ export default function LocationAwareRestaurants({
   const [retryCount, setRetryCount] =
     useState(0);
 
-  const [completedRequestKey, setCompletedRequestKey] =
-    useState("");
+  const [
+    completedRequestKey,
+    setCompletedRequestKey,
+  ] = useState("");
 
-  // Debounce search and price inputs
-  const debouncedSearch = useDebounce(
-    filters.search.trim(),
-    400,
-  );
+  // ======================================
+  // NAVBAR SEARCH
+  // ======================================
+
+  // NavbarSearch already implements debounce.
+  // No separate restaurant search is required.
+
+  const searchQuery = search.trim();
+
+  // ======================================
+  // PRICE DEBOUNCE
+  // ======================================
 
   const debouncedMinPrice = useDebounce(
     filters.minPrice,
@@ -146,13 +256,14 @@ export default function LocationAwareRestaurants({
     400,
   );
 
-  // Detect pending debounce
   const isDebouncing =
-    filters.search.trim() !== debouncedSearch ||
     filters.minPrice !== debouncedMinPrice ||
     filters.maxPrice !== debouncedMaxPrice;
 
-  // Validate price range
+  // ======================================
+  // VALIDATE PRICE RANGE
+  // ======================================
+
   const invalidPrice =
     !isValidPrice(filters.minPrice) ||
     !isValidPrice(filters.maxPrice) ||
@@ -163,9 +274,10 @@ export default function LocationAwareRestaurants({
         Number(filters.maxPrice)
     );
 
-  // Preserve location-based restaurant discovery.
-  // Use original restaurant data for filter options,
-  // not the current paginated API results.
+  // ======================================
+  // LOCATION-BASED RESTAURANTS
+  // ======================================
+
   const locationRestaurants = useMemo(() => {
     if (!city) {
       return restaurants;
@@ -188,7 +300,10 @@ export default function LocationAwareRestaurants({
     });
   }, [restaurants, city, area]);
 
-  // Dynamic cuisine options
+  // ======================================
+  // DYNAMIC CUISINE OPTIONS
+  // ======================================
+
   const cuisines = useMemo(() => {
     const values = locationRestaurants
       .map((restaurant) =>
@@ -199,7 +314,7 @@ export default function LocationAwareRestaurants({
           Boolean(value),
       );
 
-    // Preserve a selected cuisine when location changes
+    // Preserve selected cuisine
     if (filters.cuisine) {
       const alreadyExists = values.some(
         (value) =>
@@ -214,7 +329,6 @@ export default function LocationAwareRestaurants({
 
     const unique = getUniqueValues(values);
 
-    // Preserve exact selected value for the select input
     return unique.map((value) =>
       value.toLowerCase() ===
       filters.cuisine.toLowerCase()
@@ -226,10 +340,12 @@ export default function LocationAwareRestaurants({
     filters.cuisine,
   ]);
 
-  // Identify the current filter combination.
-  // Changing any filter automatically resets pagination.
+  // ======================================
+  // FILTER IDENTIFICATION
+  // ======================================
+
   const filterKey = JSON.stringify({
-    search: filters.search.trim(),
+    search: searchQuery,
     cuisine: filters.cuisine,
     minRating: filters.minRating,
     minPrice: filters.minPrice,
@@ -239,26 +355,32 @@ export default function LocationAwareRestaurants({
     area,
   });
 
+  // Reset pagination when search or filters change
+
   const page =
     pageSelection.key === filterKey
       ? pageSelection.page
       : 1;
 
-  // Identify each API request
+  // ======================================
+  // REQUEST IDENTIFICATION
+  // ======================================
+
   const requestKey = JSON.stringify({
     filterKey,
     page,
     retryCount,
   });
 
-  // Fetch matching restaurants from the backend
+  // ======================================
+  // FETCH RESTAURANTS FROM BACKEND
+  // ======================================
+
   useEffect(() => {
-    // Wait until saved location is restored
     if (!locationLoaded) {
       return;
     }
 
-    // Do not send invalid or outdated filter values
     if (invalidPrice || isDebouncing) {
       return;
     }
@@ -274,8 +396,9 @@ export default function LocationAwareRestaurants({
 
         const result = await searchRestaurants(
           {
+            // Search value comes from Navbar
             search:
-              debouncedSearch || undefined,
+              searchQuery || undefined,
 
             cuisine:
               filters.cuisine || undefined,
@@ -308,7 +431,7 @@ export default function LocationAwareRestaurants({
           controller.signal,
         );
 
-        // Ignore outdated or cancelled responses
+        // Ignore cancelled requests
         if (
           !active ||
           controller.signal.aborted
@@ -316,7 +439,7 @@ export default function LocationAwareRestaurants({
           return;
         }
 
-        // Handle a page that no longer exists
+        // Handle unavailable pagination page
         const lastAvailablePage = Math.max(
           1,
           result.pagination.totalPages,
@@ -336,8 +459,9 @@ export default function LocationAwareRestaurants({
         setPagination(result.pagination);
 
         setCompletedRequestKey(requestKey);
+
       } catch (err) {
-        // Ignore intentional request cancellation
+
         if (
           !active ||
           controller.signal.aborted
@@ -359,7 +483,9 @@ export default function LocationAwareRestaurants({
         );
 
         setCompletedRequestKey(requestKey);
+
       } finally {
+
         if (
           active &&
           !controller.signal.aborted
@@ -376,11 +502,12 @@ export default function LocationAwareRestaurants({
 
       controller.abort();
     };
+
   }, [
     locationLoaded,
     invalidPrice,
     isDebouncing,
-    debouncedSearch,
+    searchQuery,
     debouncedMinPrice,
     debouncedMaxPrice,
     filters.cuisine,
@@ -393,11 +520,17 @@ export default function LocationAwareRestaurants({
     requestKey,
   ]);
 
-  // Handle search and filter changes
+  // ======================================
+  // HANDLE FILTER CHANGES
+  // ======================================
+
   function handleFilterChange(
     newFilters: RestaurantFilterValues,
   ) {
-    setFilters(newFilters);
+    setFilters({
+      ...newFilters,
+      search: "",
+    });
 
     setPageSelection({
       key: "",
@@ -407,7 +540,10 @@ export default function LocationAwareRestaurants({
     setError("");
   }
 
-  // Reset filters without clearing delivery location
+  // ======================================
+  // RESET FILTERS
+  // ======================================
+
   function resetFilters() {
     setFilters({
       ...INITIAL_RESTAURANT_FILTERS,
@@ -419,9 +555,14 @@ export default function LocationAwareRestaurants({
     });
 
     setError("");
+
+    // Navbar search and location remain unchanged
   }
 
-  // Preserve existing city selection behavior
+  // ======================================
+  // HANDLE CITY CHANGE
+  // ======================================
+
   function handleCityChange(newCity: string) {
     const normalizedCity = newCity.trim();
 
@@ -448,7 +589,6 @@ export default function LocationAwareRestaurants({
         ),
     );
 
-    // Existing LocationContext requires both fields
     if (areas.length === 0) {
       clearLocation();
       return;
@@ -460,7 +600,10 @@ export default function LocationAwareRestaurants({
     });
   }
 
-  // Preserve existing delivery area selection
+  // ======================================
+  // HANDLE AREA CHANGE
+  // ======================================
+
   function handleAreaChange(newArea: string) {
     const normalizedArea = newArea.trim();
 
@@ -479,7 +622,10 @@ export default function LocationAwareRestaurants({
     });
   }
 
-  // Clear selected location
+  // ======================================
+  // CLEAR LOCATION
+  // ======================================
+
   function handleClearLocation() {
     setPageSelection({
       key: "",
@@ -489,7 +635,10 @@ export default function LocationAwareRestaurants({
     clearLocation();
   }
 
-  // Handle page navigation
+  // ======================================
+  // HANDLE PAGINATION
+  // ======================================
+
   function handlePageChange(newPage: number) {
     if (
       !pagination ||
@@ -506,7 +655,10 @@ export default function LocationAwareRestaurants({
     });
   }
 
-  // Retry or manually refresh the API
+  // ======================================
+  // REFRESH RESTAURANTS
+  // ======================================
+
   function refreshRestaurants() {
     setError("");
 
@@ -515,7 +667,10 @@ export default function LocationAwareRestaurants({
     );
   }
 
-  // Wait for localStorage location initialization
+  // ======================================
+  // WAIT FOR LOCATION INITIALIZATION
+  // ======================================
+
   if (!locationLoaded) {
     return (
       <div className="rounded-2xl border border-orange-100 bg-white p-6 text-sm text-gray-600">
@@ -524,18 +679,27 @@ export default function LocationAwareRestaurants({
     );
   }
 
-  // Prevent displaying stale results after filter changes
+  // ======================================
+  // DERIVED STATES
+  // ======================================
+
   const isLoading =
     loading ||
     isDebouncing ||
     completedRequestKey !== requestKey;
 
   const hasActiveFilters =
-    Boolean(filters.search.trim()) ||
     Boolean(filters.cuisine) ||
     filters.minRating > 0 ||
     filters.minPrice !== "" ||
-    filters.maxPrice !== "";
+    filters.maxPrice !== "" ||
+    filters.sort !== "rating_desc";
+
+  const hasSearch = Boolean(searchQuery);
+
+  // ======================================
+  // MAIN UI
+  // ======================================
 
   return (
     <div className="space-y-8">
@@ -549,7 +713,7 @@ export default function LocationAwareRestaurants({
         onAreaChange={handleAreaChange}
       />
 
-      {/* Existing selected location information */}
+      {/* Selected location information */}
       {location && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3">
 
@@ -583,7 +747,7 @@ export default function LocationAwareRestaurants({
         </div>
       )}
 
-      {/* Advanced search and filters */}
+      {/* Advanced filters without search bar */}
       <AdvancedRestaurantFilters
         filters={filters}
         cuisines={cuisines}
@@ -593,6 +757,7 @@ export default function LocationAwareRestaurants({
 
       {/* Invalid price state */}
       {invalidPrice ? (
+
         <div
           role="alert"
           className="rounded-2xl border border-red-100 bg-red-50 p-6 text-center"
@@ -613,9 +778,11 @@ export default function LocationAwareRestaurants({
           </p>
 
         </div>
+
       ) : isLoading ? (
 
         /* Loading state */
+
         <div
           role="status"
           aria-live="polite"
@@ -664,9 +831,11 @@ export default function LocationAwareRestaurants({
           </div>
 
         </div>
+
       ) : error ? (
 
         /* API error state */
+
         <div
           role="alert"
           className="rounded-3xl border border-red-100 bg-white px-6 py-12 text-center shadow-sm"
@@ -696,9 +865,11 @@ export default function LocationAwareRestaurants({
           </button>
 
         </div>
+
       ) : results.length === 0 ? (
 
-        /* Empty search results */
+        /* Empty results */
+
         <div className="rounded-3xl border border-orange-100 bg-white px-6 py-16 text-center shadow-sm">
 
           <SearchX
@@ -707,17 +878,19 @@ export default function LocationAwareRestaurants({
           />
 
           <h3 className="mt-4 text-2xl font-bold text-gray-900">
-            {hasActiveFilters
+            {hasActiveFilters || hasSearch
               ? "No Restaurants Found"
               : "No Restaurants Available"}
           </h3>
 
           <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-gray-500">
-            {hasActiveFilters
-              ? "Try another search or adjust your filters."
+
+            {hasActiveFilters || hasSearch
+              ? "Try another search from the Navbar or adjust your filters."
               : location
                 ? `No restaurants currently deliver to ${area}, ${city}. Try selecting another location.`
                 : "No restaurants are currently available."}
+
           </p>
 
           <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -753,9 +926,11 @@ export default function LocationAwareRestaurants({
           </div>
 
         </div>
+
       ) : (
 
         /* Restaurant search results */
+
         <section className="space-y-6">
 
           {/* Results header */}
@@ -764,9 +939,11 @@ export default function LocationAwareRestaurants({
             <div>
 
               <h2 className="text-2xl font-bold text-gray-900">
-                {filters.search.trim()
+
+                {hasSearch
                   ? "Search Results"
                   : "Explore Restaurants"}
+
               </h2>
 
               <p
@@ -780,12 +957,12 @@ export default function LocationAwareRestaurants({
 
                 {" "}restaurants found
 
-                {filters.search.trim() && (
+                {hasSearch && (
                   <>
                     {" "}for{" "}
 
                     <span className="font-semibold text-gray-800">
-                      &quot;{filters.search.trim()}&quot;
+                      &quot;{searchQuery}&quot;
                     </span>
                   </>
                 )}
@@ -828,6 +1005,7 @@ export default function LocationAwareRestaurants({
           )}
 
         </section>
+
       )}
 
     </div>

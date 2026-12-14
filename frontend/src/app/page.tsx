@@ -1,3 +1,4 @@
+
 import { Suspense } from "react";
 
 import { connection } from "next/server";
@@ -5,127 +6,175 @@ import { connection } from "next/server";
 import { unstable_rethrow } from "next/navigation";
 
 import HeroSection from "@/components/HeroSection";
-
 import FoodCard from "@/components/FoodCard";
+import HomeSearchResults from "@/components/HomeSearchResults";
 
-import {
-  getAllMenuItems,
-} from "@/services/menuService";
+import { getAllMenuItems } from "@/services/menuService";
+import { getRestaurants } from "@/services/restaurantService";
 
-import type {
-  MenuItem,
-} from "@/types/menu";
+interface HomePageProps {
+  searchParams: Promise<{
+    search?: string | string[];
+  }>;
+}
 
-// ======================================
-// DYNAMIC POPULAR DISHES COMPONENT
-// ======================================
-
-async function PopularDishes() {
-  // Wait for an incoming request.
-  //
-  // Everything below this point is
-  // executed dynamically at request time.
-
+async function HomepageContent({
+  searchParams,
+}: HomePageProps) {
   await connection();
 
-  let foods: MenuItem[] = [];
+  const params = await searchParams;
 
-  let errorMessage = "";
+  const search =
+    typeof params.search === "string"
+      ? params.search.trim()
+      : "";
 
   try {
-    // Fetch fresh menu items from backend.
+    // Fetch available menu items
+    const menuItems = await getAllMenuItems();
 
-    const menuItems =
-      await getAllMenuItems();
-
-    // Display available menu items only.
-
-    foods = menuItems.filter(
+    const foods = menuItems.filter(
       (item) => item.isAvailable,
     );
-  } catch (error) {
-    // Allow Next.js internal rendering
-    // errors to propagate correctly.
 
+    // Display combined search results
+    if (search) {
+      const restaurants = await getRestaurants();
+
+      return (
+        <section className="mx-auto max-w-7xl px-6 py-12">
+
+          <HomeSearchResults
+            key={search}
+            foods={foods}
+            restaurants={restaurants}
+            search={search}
+          />
+
+        </section>
+      );
+    }
+
+    // Normal homepage
+    return (
+      <>
+        <HeroSection />
+
+        <section className="mx-auto max-w-7xl px-6 py-16">
+
+          <div className="mb-8">
+
+            <span className="text-sm font-semibold uppercase tracking-widest text-orange-500">
+              Discover Your Favorites
+            </span>
+
+            <h2 className="mt-2 text-3xl font-extrabold text-gray-900 md:text-4xl">
+              Popular{" "}
+              <span className="text-orange-500">
+                Dishes
+              </span>
+            </h2>
+
+            <p className="mt-3 text-sm text-gray-500">
+              Explore delicious food from our restaurants.
+            </p>
+
+          </div>
+
+          {foods.length === 0 ? (
+            <p className="rounded-xl border border-orange-100 bg-white p-6 text-gray-600">
+              No food items available right now.
+            </p>
+          ) : (
+            <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+
+              {foods.map((food) => (
+                <FoodCard
+                  key={food._id}
+                  item={food}
+                />
+              ))}
+
+            </div>
+          )}
+
+        </section>
+      </>
+    );
+  } catch (error) {
     unstable_rethrow(error);
 
-    // Handle genuine API failures.
-
     console.error(
-      "Failed to load homepage menu:",
+      "Failed to load homepage:",
       error,
     );
 
-    errorMessage =
-      "Unable to load food items. Please try again.";
-  }
-
-  // ====================================
-  // ERROR STATE
-  // ====================================
-
-  if (errorMessage) {
     return (
-      <p className="rounded-lg bg-red-50 p-4 text-red-600">
-        {errorMessage}
-      </p>
+      <>
+        {!search && <HeroSection />}
+
+        <section className="mx-auto max-w-7xl px-6 py-12">
+
+          <p
+            role="alert"
+            className="rounded-xl border border-red-100 bg-red-50 p-5 text-red-600"
+          >
+            Unable to load food items or search results.
+            Please try again.
+          </p>
+
+        </section>
+      </>
     );
   }
-
-  // ====================================
-  // EMPTY STATE
-  // ====================================
-
-  if (foods.length === 0) {
-    return (
-      <p className="rounded-lg bg-white p-6 text-gray-600">
-        No food items available right now.
-      </p>
-    );
-  }
-
-  // ====================================
-  // DISPLAY FOOD ITEMS
-  // ====================================
-
-  return (
-    <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
-      {foods.map((food) => (
-        <FoodCard
-          key={food._id}
-          item={food}
-        />
-      ))}
-    </div>
-  );
 }
 
-// ======================================
-// MAIN HOMEPAGE
-// ======================================
-
-export default function Home() {
+export default function Home({
+  searchParams,
+}: HomePageProps) {
   return (
-    <main className="min-h-screen bg-gray-50">
-      <HeroSection />
+    <main className="min-h-screen bg-[#fffaf7]">
 
-      <section className="mx-auto max-w-7xl px-6 py-16">
-        <h2 className="mb-8 text-3xl font-bold text-gray-900">
-          Popular Dishes
-        </h2>
+      <Suspense
+        fallback={
+          <div className="mx-auto max-w-7xl px-6 py-16">
 
-        <Suspense
-          fallback={
-            <div className="py-12 text-center">
-              <p className="text-lg text-gray-600">
-                Loading delicious food...
-              </p>
+            <p className="mb-6 animate-pulse text-center text-lg font-medium text-orange-600">
+              Loading delicious food...
+            </p>
+
+            <div className="grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
+
+              {Array.from(
+                { length: 6 },
+                (_, index) => (
+                  <div
+                    key={index}
+                    className="overflow-hidden rounded-2xl border border-orange-100 bg-white"
+                  >
+                    <div className="h-48 animate-pulse bg-orange-100" />
+
+                    <div className="space-y-4 p-5">
+                      <div className="h-6 w-3/4 animate-pulse rounded bg-orange-100" />
+
+                      <div className="h-4 w-full animate-pulse rounded bg-orange-50" />
+
+                      <div className="h-11 animate-pulse rounded-xl bg-orange-100" />
+                    </div>
+                  </div>
+                ),
+              )}
+
             </div>
-          }
-        >
-          <PopularDishes />
-        </Suspense>
-      </section>
+          </div>
+        }
+      >
+        <HomepageContent
+          searchParams={searchParams}
+        />
+      </Suspense>
+
     </main>
   );
 }

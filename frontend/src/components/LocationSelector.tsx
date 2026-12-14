@@ -1,32 +1,21 @@
 "use client";
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { useLocation } from "@/context/LocationContext";
 import { getRestaurants } from "@/services/restaurantService";
 import type { Restaurant } from "@/types/restaurant";
+import { MapPin, ChevronDown } from "lucide-react";
 
 export default function LocationSelector() {
-  const {
-    location,
-    setLocation,
-    clearLocation,
-    locationLoaded,
-  } = useLocation();
+  const { location, setLocation, clearLocation, locationLoaded } =
+    useLocation();
 
   const [open, setOpen] = useState(false);
   const [city, setCity] = useState("");
   const [area, setArea] = useState("");
 
-  const [restaurants, setRestaurants] = useState<
-    Restaurant[]
-  >([]);
+  const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -36,14 +25,19 @@ export default function LocationSelector() {
   useEffect(() => {
     if (!open) return;
     let active = true;
-    getRestaurants().then(data => {
-      if (active) setRestaurants(data);
-    }).catch(() => {
-      if (active) setError("Unable to load delivery locations.");
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => { active = false; };
+    getRestaurants()
+      .then((data) => {
+        if (active) setRestaurants(data);
+      })
+      .catch(() => {
+        if (active) setError("Unable to load delivery locations.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [open]);
 
   // Close on outside click or Escape
@@ -53,9 +47,7 @@ export default function LocationSelector() {
     function handleOutsideClick(event: MouseEvent) {
       if (
         containerRef.current &&
-        !containerRef.current.contains(
-          event.target as Node
-        )
+        !containerRef.current.contains(event.target as Node)
       ) {
         setOpen(false);
       }
@@ -67,26 +59,14 @@ export default function LocationSelector() {
       }
     }
 
-    document.addEventListener(
-      "mousedown",
-      handleOutsideClick
-    );
+    document.addEventListener("mousedown", handleOutsideClick);
 
-    document.addEventListener(
-      "keydown",
-      handleEscape
-    );
+    document.addEventListener("keydown", handleEscape);
 
     return () => {
-      document.removeEventListener(
-        "mousedown",
-        handleOutsideClick
-      );
+      document.removeEventListener("mousedown", handleOutsideClick);
 
-      document.removeEventListener(
-        "keydown",
-        handleEscape
-      );
+      document.removeEventListener("keydown", handleEscape);
     };
   }, [open]);
 
@@ -95,8 +75,8 @@ export default function LocationSelector() {
       new Set(
         restaurants
           .map((restaurant) => restaurant.city?.trim())
-          .filter((value): value is string => Boolean(value))
-      )
+          .filter((value): value is string => Boolean(value)),
+      ),
     ).sort((a, b) => a.localeCompare(b));
   }, [restaurants]);
 
@@ -109,19 +89,20 @@ export default function LocationSelector() {
           .filter(
             (restaurant) =>
               restaurant.city?.trim().toLowerCase() ===
-              city.trim().toLowerCase()
+              city.trim().toLowerCase(),
           )
-          .flatMap(
-            (restaurant) => restaurant.deliveryAreas ?? []
-          )
+          .flatMap((restaurant) => restaurant.deliveryAreas ?? [])
           .map((value) => value.trim())
-          .filter(Boolean)
-      )
+          .filter(Boolean),
+      ),
     ).sort((a, b) => a.localeCompare(b));
   }, [restaurants, city]);
 
   function handleToggle() {
-    if (open) { setOpen(false); return; }
+    if (open) {
+      setOpen(false);
+      return;
+    }
     setCity(location?.city ?? "");
     setArea(location?.area ?? "");
     setLoading(true);
@@ -143,13 +124,11 @@ export default function LocationSelector() {
     if (!trimmedCity || !trimmedArea) return;
 
     const cityExists = cities.some(
-      (item) =>
-        item.toLowerCase() === trimmedCity.toLowerCase()
+      (item) => item.toLowerCase() === trimmedCity.toLowerCase(),
     );
 
     const areaExists = areas.some(
-      (item) =>
-        item.toLowerCase() === trimmedArea.toLowerCase()
+      (item) => item.toLowerCase() === trimmedArea.toLowerCase(),
     );
 
     if (!cityExists || !areaExists) {
@@ -173,30 +152,31 @@ export default function LocationSelector() {
   }
 
   return (
-    <div
-      ref={containerRef}
-      className="relative shrink-0"
-    >
+    <div ref={containerRef} className="relative shrink-0">
       {/* Compact navbar button */}
+
       <button
         type="button"
         onClick={handleToggle}
         aria-expanded={open}
         aria-haspopup="dialog"
         disabled={!locationLoaded}
-        className="flex w-[105px] shrink-0 items-center gap-1 rounded-lg border border-orange-100 bg-orange-50 px-2 py-1.5 text-left transition hover:bg-orange-100 disabled:opacity-60 sm:w-[120px]"
+        className="group flex w-full items-center gap-3 rounded-xl border border-orange-100 bg-orange-50/60 px-3 py-2 text-left transition-all duration-300 hover:border-orange-300 hover:bg-orange-50 disabled:opacity-60 md:w-[245px]"
       >
-        <span className="shrink-0 text-sm">
-          📍
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-100 text-orange-600">
+          <MapPin
+            size={20}
+            className="transition-transform group-hover:-translate-y-0.5"
+          />
         </span>
 
         <span className="min-w-0 flex-1">
-          <span className="block text-[8px] font-semibold uppercase leading-3 text-gray-500">
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-gray-500">
             Deliver to
           </span>
 
           <span
-            className="block truncate text-[10px] font-bold leading-4 text-gray-900"
+            className="block truncate text-sm font-bold text-gray-900"
             title={
               location
                 ? `${location.area}, ${location.city}`
@@ -211,9 +191,12 @@ export default function LocationSelector() {
           </span>
         </span>
 
-        <span className="shrink-0 text-[10px] text-orange-600">
-          ▾
-        </span>
+        <ChevronDown
+          size={16}
+          className={`shrink-0 text-orange-600 transition-transform duration-300 ${
+            open ? "rotate-180" : ""
+          }`}
+        />
       </button>
 
       {/* Location popup */}
@@ -224,7 +207,7 @@ export default function LocationSelector() {
           className="absolute right-0 top-full z-[70] mt-2 w-[min(90vw,280px)] rounded-xl border border-orange-100 bg-white p-3 text-gray-900 shadow-xl"
         >
           <div className="mb-3">
-            <h3 className="text-sm font-bold text-gray-900">
+            <h3 className="absolute left-0 top-full z-[90] mt-3 w-[min(90vw,320px)] animate-fade-in rounded-2xl border border-orange-100 bg-white p-5 text-gray-900 shadow-xl">
               📍 Select delivery location
             </h3>
 
@@ -242,10 +225,7 @@ export default function LocationSelector() {
             </p>
           )}
 
-          <form
-            onSubmit={handleSave}
-            className="space-y-3"
-          >
+          <form onSubmit={handleSave} className="space-y-3">
             {/* City dropdown */}
             <div>
               <label
@@ -258,9 +238,7 @@ export default function LocationSelector() {
               <select
                 id="delivery-city"
                 value={city}
-                onChange={(event) =>
-                  handleCityChange(event.target.value)
-                }
+                onChange={(event) => handleCityChange(event.target.value)}
                 disabled={loading || Boolean(error)}
                 required
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 disabled:opacity-60"
@@ -270,9 +248,7 @@ export default function LocationSelector() {
                 }}
               >
                 <option value="">
-                  {loading
-                    ? "Loading cities..."
-                    : "Select city"}
+                  {loading ? "Loading cities..." : "Select city"}
                 </option>
 
                 {cities.map((item) => (
@@ -295,14 +271,9 @@ export default function LocationSelector() {
               <select
                 id="delivery-area"
                 value={area}
-                onChange={(event) =>
-                  setArea(event.target.value)
-                }
+                onChange={(event) => setArea(event.target.value)}
                 disabled={
-                  loading ||
-                  Boolean(error) ||
-                  !city ||
-                  areas.length === 0
+                  loading || Boolean(error) || !city || areas.length === 0
                 }
                 required
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 disabled:opacity-60"
@@ -311,9 +282,7 @@ export default function LocationSelector() {
                   backgroundColor: "#ffffff",
                 }}
               >
-                <option value="">
-                  Select delivery area
-                </option>
+                <option value="">Select delivery area</option>
 
                 {areas.map((item) => (
                   <option key={item} value={item}>
@@ -325,12 +294,7 @@ export default function LocationSelector() {
 
             <button
               type="submit"
-              disabled={
-                loading ||
-                Boolean(error) ||
-                !city ||
-                !area
-              }
+              disabled={loading || Boolean(error) || !city || !area}
               className="w-full rounded-lg bg-orange-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Save location

@@ -1,68 +1,156 @@
+
 "use client";
 
 import { Suspense, useState } from "react";
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+
+import {
+  Utensils,
+  House,
+  Heart,
+  ShoppingCart,
+  Package,
+  LayoutDashboard,
+  Menu,
+  X,
+} from "lucide-react";
+
 import { useAuth } from "@/context/AuthContext";
+import { useCart } from "@/context/CartContext";
 
 import AuthNav from "./AuthNav";
 import LocationSelector from "./LocationSelector";
+import NavbarSearch from "./NavbarSearch";
 import NotificationBell from "./notifications/NotificationBell";
 
+// ======================================
+// NAVIGATION LINKS
+// ======================================
+
 const navLinks = [
-  { name: "Home", href: "/", icon: "⌂" },
-  { name: "Restaurants", href: "/restaurants", icon: "🍽️" },
-  { name: "Favorites", href: "/favorites", icon: "♥" },
-  { name: "Cart", href: "/cart", icon: "🛒" },
-  { name: "Orders", href: "/orders", icon: "📦" },
+  {
+    name: "Home",
+    href: "/",
+    icon: House,
+  },
+  {
+    name: "Restaurants",
+    href: "/restaurants",
+    icon: Utensils,
+  },
+  {
+    name: "Favorites",
+    href: "/favorites",
+    icon: Heart,
+  },
+  {
+    name: "Orders",
+    href: "/orders",
+    icon: Package,
+  },
 ];
+
+interface NavigationProps {
+  pathname: string | null;
+  mobile?: boolean;
+  onNavigate?: () => void;
+}
+
+// ======================================
+// NAVIGATION COMPONENT
+// ======================================
 
 function NavigationLinks({
   pathname,
   mobile = false,
   onNavigate,
-}: {
-  pathname: string | null;
-  mobile?: boolean;
-  onNavigate?: () => void;
-}) {
-  const isActive = (href: string) => {
-    if (href === "/") {
-      return pathname === "/";
-    }
+}: NavigationProps) {
+  const { user } = useAuth();
 
-    return (
-      pathname === href ||
-      pathname?.startsWith(`${href}/`)
-    );
-  };
+  const links = [...navLinks];
+
+  // Mobile cart navigation
+  if (mobile) {
+    links.push({
+      name: "Cart",
+      href: "/cart",
+      icon: ShoppingCart,
+    });
+  }
+
+  // Restaurant owner dashboard
+  if (user?.role === "restaurant_owner") {
+    links.push({
+      name: mobile
+        ? "Owner Dashboard"
+        : "Dashboard",
+      href: "/owner/dashboard",
+      icon: LayoutDashboard,
+    });
+  }
+
+  // Delivery partner dashboard
+  if (user?.role === "delivery_partner") {
+    links.push({
+      name: "Delivery Dashboard",
+      href: "/delivery/dashboard",
+      icon: LayoutDashboard,
+    });
+  }
+
+  // Admin dashboard
+  if (user?.role === "admin") {
+    links.push({
+      name: "Admin Dashboard",
+      href: "/admin",
+      icon: LayoutDashboard,
+    });
+  }
+
+  // Identify active navigation link
+  function isActive(href: string) {
+    return href === "/"
+      ? pathname === "/"
+      : pathname === href ||
+          pathname?.startsWith(`${href}/`);
+  }
 
   return (
     <>
-      {navLinks.map((link) => {
+      {links.map((link) => {
         const active = isActive(link.href);
+
+        const Icon = link.icon;
 
         return (
           <Link
             key={link.href}
             href={link.href}
             onClick={onNavigate}
-            aria-current={active ? "page" : undefined}
-            className={`group relative flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ${
+            aria-current={
+              active ? "page" : undefined
+            }
+            className={`group relative flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-300 ${
               active
-                ? "bg-orange-50 text-orange-600"
+                ? "bg-orange-100 text-orange-600"
                 : "text-gray-600 hover:bg-orange-50 hover:text-orange-600"
-            } ${mobile ? "w-full py-3" : ""}`}
+            } ${
+              mobile ? "w-full py-3" : ""
+            }`}
           >
-            <span className="text-lg transition-transform duration-200 group-hover:scale-110">
-              {link.icon}
-            </span>
+            <Icon
+              size={18}
+              className="transition-transform duration-300 group-hover:-translate-y-0.5"
+            />
 
             <span>{link.name}</span>
 
+            {/* Animated underline */}
             {!mobile && (
               <span
-                className={`absolute bottom-0 left-3 right-3 h-0.5 rounded-full bg-orange-500 transition-transform duration-200 ${
+                className={`absolute bottom-0 left-4 right-4 h-0.5 rounded-full bg-orange-500 transition-transform duration-300 ${
                   active
                     ? "scale-x-100"
                     : "scale-x-0 group-hover:scale-x-100"
@@ -76,7 +164,10 @@ function NavigationLinks({
   );
 }
 
-// Navigation links with active pathname
+// ======================================
+// PATHNAME NAVIGATION
+// ======================================
+
 function PathnameNavigation({
   mobile = false,
   onNavigate,
@@ -95,123 +186,215 @@ function PathnameNavigation({
   );
 }
 
+// ======================================
+// PAGE-SPECIFIC SEARCH
+// ======================================
+
+function PageSearch({
+  onSearch,
+}: {
+  onSearch?: () => void;
+}) {
+  const pathname = usePathname();
+
+  // Show search only on Home and Restaurants
+  const showSearch =
+    pathname === "/" ||
+    pathname === "/restaurants";
+
+  // Hide search on all other pages
+  if (!showSearch) {
+    return null;
+  }
+
+  return (
+    <div className="w-full lg:w-[320px] lg:shrink-0 xl:w-[400px]">
+      <NavbarSearch
+        key={pathname}
+        onSearch={onSearch}
+      />
+    </div>
+  );
+}
+
+// ======================================
+// MAIN NAVBAR
+// ======================================
+
 export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] =
     useState(false);
 
   const { user } = useAuth();
 
-  // Identify restaurant owner
-  const isOwner =
-    user?.role === "restaurant_owner";
+  const { totalItems } = useCart();
 
-  // Identify delivery partner
-  const isDeliveryPartner =
-    user?.role === "delivery_partner";
+  function closeMobileMenu() {
+    setMobileMenuOpen(false);
+  }
 
   return (
-    <header className="sticky top-0 z-50 border-b border-orange-100 bg-white/95 shadow-sm backdrop-blur-md">
+    <header className="sticky top-0 z-50 border-b border-orange-100 bg-white/95 shadow-sm backdrop-blur-xl">
 
-      <nav className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:px-5 lg:px-6">
+      {/* =================================
+          FIRST LAYER
+      ================================= */}
 
-        {/* FoodNest Logo */}
-        <Link
-          href="/"
-          onClick={() => setMobileMenuOpen(false)}
-          className="flex shrink-0 items-center gap-2"
-        >
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-500 text-lg text-white shadow-sm sm:h-10 sm:w-10">
-            🍴
-          </span>
+      <div className="border-b border-orange-100/70">
 
-          <span className="text-xl font-extrabold tracking-tight text-orange-600 sm:text-2xl">
-            Food
-            <span className="text-gray-900">
-              Nest
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+
+          {/* FoodNest Logo */}
+          <Link
+            href="/"
+            onClick={closeMobileMenu}
+            className="group flex shrink-0 items-center gap-2.5"
+          >
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-md shadow-orange-500/20 transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-105">
+
+              <Utensils size={23} />
+
             </span>
-          </span>
-        </Link>
 
-        {/* Desktop Navigation Links */}
-        <div className="hidden items-center gap-0 xl:flex">
+            <div>
 
+              <span className="block font-heading text-2xl font-extrabold leading-tight tracking-tight text-orange-600">
+                Food
+                <span className="text-gray-900">
+                  Nest
+                </span>
+              </span>
+
+              <span className="hidden text-[10px] font-medium tracking-wide text-gray-500 sm:block">
+                Fresh food. Happy mood.
+              </span>
+
+            </div>
+          </Link>
+
+          {/* Delivery Location */}
+          <div className="order-last w-full md:order-none md:w-auto">
+
+            <LocationSelector />
+
+          </div>
+
+          {/* Account Actions */}
+          <div className="flex items-center gap-2 sm:gap-4">
+
+            {/* Real-time Notifications */}
+            {user && <NotificationBell />}
+
+            {/* Shopping Cart */}
+            <Link
+              href="/cart"
+              onClick={closeMobileMenu}
+              aria-label={`Cart, ${totalItems} items`}
+              className="group relative flex h-11 items-center justify-center gap-2 rounded-xl border border-orange-100 bg-orange-50 px-3 text-orange-600 transition-all duration-300 hover:border-orange-300 hover:bg-orange-100"
+            >
+              <ShoppingCart
+                size={21}
+                className="transition-transform duration-300 group-hover:scale-110"
+              />
+
+              <span className="hidden text-sm font-semibold sm:block">
+                Cart
+              </span>
+
+              {/* Live Cart Quantity */}
+              {totalItems > 0 && (
+                <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-orange-600 px-1 text-[10px] font-bold text-white">
+
+                  {totalItems > 99
+                    ? "99+"
+                    : totalItems}
+
+                </span>
+              )}
+            </Link>
+
+            {/* Desktop Authentication */}
+            <div className="hidden lg:block">
+
+              <AuthNav />
+
+            </div>
+
+            {/* Mobile Menu Button */}
+            <button
+              type="button"
+              onClick={() =>
+                setMobileMenuOpen(
+                  (previous) => !previous,
+                )
+              }
+              aria-label={
+                mobileMenuOpen
+                  ? "Close navigation menu"
+                  : "Open navigation menu"
+              }
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-navigation"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-orange-100 bg-orange-50 text-orange-600 transition-all duration-300 hover:bg-orange-100 active:scale-95 lg:hidden"
+            >
+              {mobileMenuOpen ? (
+                <X size={23} />
+              ) : (
+                <Menu size={23} />
+              )}
+            </button>
+
+          </div>
+
+        </div>
+
+      </div>
+
+      {/* =================================
+          SECOND LAYER
+      ================================= */}
+
+      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 empty:hidden sm:px-6 lg:px-8">
+
+        {/* Desktop Navigation */}
+        <nav
+          aria-label="Main navigation"
+          className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto py-2.5 lg:flex"
+        >
           <Suspense
             fallback={
-              <NavigationLinks pathname={null} />
+              <NavigationLinks
+                pathname={null}
+              />
             }
           >
             <PathnameNavigation />
           </Suspense>
 
-          {/* Desktop Owner Dashboard */}
-          {isOwner && (
-            <Link
-              href="/owner/dashboard"
-              className="ml-3 inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-orange-600 hover:shadow-md"
-            >
-              <span className="text-lg">📊</span>
-              <span>Dashboard</span>
-            </Link>
-          )}
+        </nav>
 
-          {/* Desktop Delivery Partner Dashboard */}
-          {isDeliveryPartner && (
-            <Link
-              href="/delivery/dashboard"
-              className="ml-3 inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-orange-600 hover:shadow-md"
-            >
-              <span className="text-lg">🛵</span>
-              <span>Delivery Dashboard</span>
-            </Link>
-          )}
+        {/* Page-Specific Search Bar */}
+        <Suspense fallback={null}>
 
-        </div>
+          <SearchSection
+            onSearch={closeMobileMenu}
+          />
 
-        {/* Location, Authentication and Menu */}
-        {/* Location, Authentication and Menu */}
-<div className="flex shrink-0 items-center gap-1.5">
+        </Suspense>
 
-  {/* Deliver To Button */}
-  <LocationSelector />
+      </div>
 
-  {/* Real-time Notification Bell */}
-  {user && <NotificationBell />}
+      {/* =================================
+          MOBILE NAVIGATION
+      ================================= */}
 
-  {/* Desktop Authentication and Admin Dashboard */}
-  <div className="hidden shrink-0 xl:block">
-    <AuthNav />
-  </div>
-
-          {/* Mobile and Tablet Menu Button */}
-          <button
-            type="button"
-            onClick={() =>
-              setMobileMenuOpen((previous) => !previous)
-            }
-            aria-label={
-              mobileMenuOpen
-                ? "Close navigation menu"
-                : "Open navigation menu"
-            }
-            aria-expanded={mobileMenuOpen}
-            aria-controls="mobile-navigation"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-orange-100 bg-orange-50 text-orange-600 transition hover:bg-orange-100 xl:hidden"
-          >
-            <span className="text-xl">
-              {mobileMenuOpen ? "✕" : "☰"}
-            </span>
-          </button>
-
-        </div>
-      </nav>
-
-      {/* Mobile and Tablet Navigation */}
       {mobileMenuOpen && (
-        <div
+        <nav
           id="mobile-navigation"
-          className="border-t border-orange-100 bg-white px-5 pb-5 pt-3 shadow-lg xl:hidden"
+          aria-label="Mobile navigation"
+          className="max-h-[60dvh] animate-fade-in overflow-y-auto border-t border-orange-100 bg-white px-4 pb-5 pt-3 shadow-lg lg:hidden"
         >
-          <div className="mx-auto flex max-w-[1440px] flex-col gap-1">
+          <div className="flex flex-col gap-1">
 
             {/* Mobile Navigation Links */}
             <Suspense
@@ -219,56 +402,55 @@ export default function Navbar() {
                 <NavigationLinks
                   pathname={null}
                   mobile
-                  onNavigate={() =>
-                    setMobileMenuOpen(false)
-                  }
+                  onNavigate={closeMobileMenu}
                 />
               }
             >
               <PathnameNavigation
                 mobile
-                onNavigate={() =>
-                  setMobileMenuOpen(false)
-                }
+                onNavigate={closeMobileMenu}
               />
             </Suspense>
 
-            {/* Mobile Owner Dashboard */}
-            {isOwner && (
-              <Link
-                href="/owner/dashboard"
-                onClick={() =>
-                  setMobileMenuOpen(false)
-                }
-                className="mt-2 flex w-full items-center gap-3 rounded-xl bg-orange-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-orange-600"
-              >
-                <span className="text-lg">📊</span>
-                <span>Owner Dashboard</span>
-              </Link>
-            )}
+            {/* Mobile Authentication */}
+            <div className="mt-3 border-t border-orange-100 pt-4">
 
-            {/* Mobile Delivery Partner Dashboard */}
-            {isDeliveryPartner && (
-              <Link
-                href="/delivery/dashboard"
-                onClick={() =>
-                  setMobileMenuOpen(false)
-                }
-                className="mt-2 flex w-full items-center gap-3 rounded-xl bg-orange-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-orange-600"
-              >
-                <span className="text-lg">🛵</span>
-                <span>Delivery Dashboard</span>
-              </Link>
-            )}
-
-            {/* Mobile Authentication and Admin Dashboard */}
-            <div className="mt-4 border-t border-gray-100 pt-4">
               <AuthNav />
+
             </div>
 
           </div>
-        </div>
+        </nav>
       )}
+
     </header>
+  );
+}
+
+// ======================================
+// SEARCH SECTION WRAPPER
+// ======================================
+
+function SearchSection({
+  onSearch,
+}: {
+  onSearch?: () => void;
+}) {
+  const pathname = usePathname();
+
+  const showSearch =
+    pathname === "/" ||
+    pathname === "/restaurants";
+
+  if (!showSearch) {
+    return null;
+  }
+
+  return (
+    <div className="w-full py-2.5 lg:w-auto">
+
+      <PageSearch onSearch={onSearch} />
+
+    </div>
   );
 }
